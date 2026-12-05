@@ -1,13 +1,13 @@
-# What's New
+# Co nowego
 
 ## 1.0.0
 
-The first release, with builds to download.
+Pierwsze wydanie, z wersjami do pobrania.
 
-- Builds for x86-64 and ARM64 on [Releases](https://github.com/pies/fakturozaur/releases): unpack, then run `./install.sh`. They run on any Linux with GTK 4.21 and libadwaita 1.9 or later.
-- Invoices, corrections and drafts, sent to KSeF with a certificate or a token; PDFs with a QR code.
-- Clients, products with prices for some clients or for everybody, several bank accounts per currency.
-- Templates that make a draft every month.
-- Statistics in a chosen currency, at NBP's rates of each invoice's day, also after inflation.
-- Import from inFakt.
-- Drafts and forms change only when saved; a copy of what is typed comes back after a crash.
+- Wersje dla x86-64 i ARM64 w [Releases](https://github.com/pies/fakturozaur/releases): rozpakuj i uruchom `./install.sh`. Działają na każdym Linuksie z GTK 4.21 i libadwaita 1.9 albo nowszymi.
+- Faktury, korekty i szkice, wysyłane do KSeF z certyfikatem albo tokenem; PDF-y z kodem QR.
+- Klienci, produkty z cenami dla wybranych klientów albo dla wszystkich, kilka rachunków w jednej walucie.
+- Szablony, które co miesiąc tworzą szkic.
+- Statystyki w wybranej walucie, po kursach NBP z dnia każdej faktury, także po inflacji.
+- Import z inFaktu.
+- Szkice i formularze zmieniają się dopiero po zapisaniu; to, co wpisane, wraca po awarii.

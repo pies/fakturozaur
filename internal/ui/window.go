@@ -29,7 +29,6 @@ type Window struct {
 	stack       *adw.ViewStack
 	pick        *adw.Bin
 	banner      *adw.Banner
-	create      *gtk.Button
 	search      string
 	lists       map[string]*adw.Bin
 	dialogs     []*adw.Dialog
@@ -80,8 +79,6 @@ func New(app *adw.Application, o *office.Office) *Window {
 	w.pick = adw.NewBin()
 	head.PackStart(iconButton("emblem-system-symbolic", "Ustawienia", w.settings))
 	head.PackStart(w.pick)
-	w.create = button("Nowa", w.createHere, "suggested-action")
-	head.PackEnd(w.create)
 	w.back = iconButton("edit-undo-symbolic", "", w.undo)
 	head.PackEnd(w.back)
 	w.banner = adw.NewBanner("")
@@ -249,7 +246,6 @@ func (w *Window) refresh() {
 		return
 	}
 	w.banner.SetRevealed(false)
-	w.create.SetVisible(page != "stats" && (w.company != nil || page == "companies" && len(w.companies) > 0))
 	if w.company == nil && page == "companies" && len(w.companies) > 0 { // all in the archive
 		bin.SetChild(w.companyList())
 		return
@@ -494,7 +490,48 @@ func (w *Window) invoices() gtk.Widgetter {
 	s.SetText(w.search)
 	s.ConnectSearchChanged(func() { w.search = strings.TrimSpace(s.Text()); fill() })
 	fill()
-	return column(wide, s, list.box)
+	return column(wide, top(invoiceSummary(all, w.Office.Now()), "Nowa faktura", w.createHere), s, list.box)
+}
+
+// invoiceSummary tells about this month's invoices and the drafts.
+func invoiceSummary(all []*invoice.Invoice, now time.Time) string {
+	month, issued, drafts := now.Format("2006-01"), 0, 0
+	for _, inv := range all {
+		switch {
+		case inv.Hidden:
+		case inv.Status == invoice.Draft:
+			drafts++
+		case strings.HasPrefix(inv.IssueDate, month):
+			issued++
+		}
+	}
+	text := "W " + monthsIn[now.Month()-1] + " " + plural(issued, "wystawiona faktura", "wystawione faktury", "wystawionych faktur")
+	if issued == 0 {
+		text = "W " + monthsIn[now.Month()-1] + " nie ma jeszcze wystawionych faktur"
+	}
+	if drafts > 0 {
+		text += " · " + plural(drafts, "szkic czeka", "szkice czekają", "szkiców czeka") + " na wysłanie"
+	}
+	return text
+}
+
+// monthsIn are the months after "w": "w grudniu".
+var monthsIn = []string{"styczniu", "lutym", "marcu", "kwietniu", "maju", "czerwcu", "lipcu", "sierpniu", "wrześniu", "październiku", "listopadzie", "grudniu"}
+
+// top is the line above a list: what it has or a hint, and the button that adds to it.
+func top(text, add string, f func(), more ...*gtk.Button) gtk.Widgetter {
+	box := gtk.NewBox(gtk.OrientationHorizontal, 12)
+	l := gtk.NewLabel(text)
+	l.SetWrap(true)
+	l.SetXAlign(0)
+	l.SetHExpand(true)
+	l.AddCSSClass("dim-label")
+	box.Append(l)
+	for _, b := range append(more, button(add, f, "suggested-action")) {
+		b.SetVAlign(gtk.AlignCenter)
+		box.Append(b)
+	}
+	return box
 }
 
 func day(iso string) string {
@@ -543,11 +580,18 @@ func (w *Window) clients() gtk.Widgetter {
 		return adw.NewBin()
 	}
 	list := w.shelf(store.Clients)
+	shown, withOwn := 0, 0
 	for _, c := range all {
 		own := 0 // products for this client, not for everybody
 		for _, p := range products {
 			if !p.Hidden && slices.Contains(p.Clients, c.ID) {
 				own++
+			}
+		}
+		if !c.Hidden {
+			shown++
+			if own > 0 {
+				withOwn++
 			}
 		}
 		list.add(c.ID, c.Name, c.Hidden, func(move *gtk.Button) gtk.Widgetter {
@@ -564,19 +608,17 @@ func (w *Window) clients() gtk.Widgetter {
 		})
 	}
 	list.done("Wszyscy klienci są w archiwum")
-	return column(wide, list.box)
+	text := plural(shown, "klient", "klienci", "klientów")
+	if withOwn > 0 {
+		text += fmt.Sprintf(", %d z własnymi produktami", withOwn)
+	}
+	text += ". Widzą ich wszystkie Twoje firmy."
+	return column(wide, top(text, "Nowy klient", w.createHere), list.box)
 }
 
 // productCount is "1 produkt", "3 produkty" or "5 produktów".
 func productCount(n int) string {
-	word := "produktów"
-	switch {
-	case n == 1:
-		word = "produkt"
-	case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
-		word = "produkty"
-	}
-	return fmt.Sprintf("%d %s", n, word)
+	return plural(n, "produkt", "produkty", "produktów")
 }
 
 // tag is a short note beside a row's title, such as whom a product is for.
@@ -608,7 +650,14 @@ func (w *Window) products() gtk.Widgetter {
 		return adw.NewBin()
 	}
 	list := w.shelf(store.Products)
+	shown, forSome := 0, 0
 	for _, p := range all {
+		if !p.Hidden {
+			shown++
+			if len(p.Clients) > 0 {
+				forSome++
+			}
+		}
 		list.add(p.ID, p.Name, p.Hidden, func(move *gtk.Button) gtk.Widgetter {
 			r := link(p.Name, productInfo(p), func() { w.editProduct(p, nil) })
 			if len(p.Clients) > 0 {
@@ -623,7 +672,12 @@ func (w *Window) products() gtk.Widgetter {
 		})
 	}
 	list.done("Wszystkie produkty są w archiwum")
-	return column(wide, list.box)
+	text := plural(shown, "produkt", "produkty", "produktów")
+	if forSome > 0 {
+		text += fmt.Sprintf(", %d tylko dla wybranych klientów", forSome)
+	}
+	text += ". Cenę z produktu możesz zmienić na fakturze."
+	return column(wide, top(text, "Nowy produkt", w.createHere), list.box)
 }
 
 func (w *Window) templates() gtk.Widgetter {
@@ -636,7 +690,15 @@ func (w *Window) templates() gtk.Widgetter {
 			button("Nowy szablon", w.createHere, "pill", "suggested-action"))
 	}
 	list := w.shelf(store.Templates)
+	monthly, onDemand := 0, 0
 	for _, t := range all {
+		switch {
+		case t.Hidden:
+		case t.Day > 0:
+			monthly++
+		default:
+			onDemand++
+		}
 		when := "na żądanie"
 		if t.Day > 0 {
 			when = fmt.Sprintf("co miesiąc, %d. dnia", t.Day)
@@ -656,7 +718,18 @@ func (w *Window) templates() gtk.Widgetter {
 		})
 	}
 	list.done("Wszystkie szablony są w archiwum")
-	return column(wide, list.box)
+	var parts []string
+	if monthly > 0 {
+		parts = append(parts, fmt.Sprintf("%d co miesiąc", monthly))
+	}
+	if onDemand > 0 {
+		parts = append(parts, fmt.Sprintf("%d na żądanie", onDemand))
+	}
+	text := "Szablony: " + strings.Join(parts, ", ") + ". Szablon tworzy szkic, nigdy nie wysyła faktury sam."
+	if parts == nil {
+		text = "Szablon tworzy szkic, nigdy nie wysyła faktury sam."
+	}
+	return column(wide, top(text, "Nowy szablon", w.createHere), list.box)
 }
 
 func (w *Window) companyList() gtk.Widgetter {
@@ -673,5 +746,6 @@ func (w *Window) companyList() gtk.Widgetter {
 		})
 	}
 	list.done("Wszystkie firmy są w archiwum")
-	return column(wide, list.box, button("Dodaj firmę testową", w.addTest))
+	text := "Faktury, szablony i dostęp do KSeF ma każda firma osobno. Klientów i produkty widzą wszystkie."
+	return column(wide, top(text, "Nowa firma", func() { w.editCompany(nil) }, button("Nowa firma testowa", w.addTest)), list.box)
 }

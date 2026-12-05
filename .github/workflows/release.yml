@@ -82,6 +82,6 @@ jobs:
           gh release delete latest --yes || true
           git tag -f latest
           git push -f origin refs/tags/latest
-          gh release create latest --verify-tag --prerelease --title "Latest build" \
-            --notes "Built from ${GITHUB_SHA::7} on main. Every push to main replaces it. What it has: [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CHANGELOG.md)." \
+          gh release create latest --verify-tag --prerelease --title "Najnowsza wersja" \
+            --notes "Zbudowana z ${GITHUB_SHA::7} na main. Każda zmiana na main ją zastępuje. Co w niej jest: [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CHANGELOG.md)." \
             dist/*.tar.gz

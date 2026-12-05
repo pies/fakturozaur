@@ -1,69 +1,74 @@
 # Fakturozaur
 
-A GNOME app (Go, GTK 4, libadwaita) that makes invoices and sends them to KSeF, the Polish e-invoice system. The interface is in Polish.
+Aplikacja na Linuksa (GNOME) do wystawiania faktur i wysyłania ich do KSeF. Napisana w Go z GTK 4 i libadwaita.
 
-- **Invoices**: VAT in PLN, VAT-exempt, for clients abroad and in other currencies (VAT in PLN at the NBP rate), and corrections, also to invoices issued outside KSeF.
-- **KSeF 2.0**: FA(3) invoices in an interactive session, login with a KSeF certificate or a token. The UPO (receipt) is kept.
-- **PDF** with the QR code, in Polish, in English or in both.
-- **Templates** that make a draft on demand or every month. Nothing is sent without a click.
-- **Undo** (Ctrl+Z) for every change that isn't a sent invoice, until the app closes. In the editor it goes step by step.
-- **Archive** under each list, for what is kept but not used any more. Templates rest there.
-- **Products**: a line on an invoice is a product, found by typing a part of its name. One that is not there yet is added from the same place. The unit and the VAT rate come from the product; the price can be changed on the invoice.
-- **Bank accounts**: a company can have several, also in one currency. An invoice gets the first one in its currency, or the one chosen on it.
-- **Statistics**: sums, the biggest clients and what sells, for 12 months, a year or all years, moved back and forth with arrows, in any currency. Each month is drawn over the same months of every other year. Other currencies are converted at NBP's average rate of the day each invoice was issued (or the last one before, on a day without a table). With *Po inflacji*, amounts are in the prices of the latest month of Eurostat's index of consumer prices (HICP) of the currency's country; there is no recent one for GBP and USD. Rates and prices are kept in the database.
-- **Several companies**, with shared clients and products. The first tab is named after the chosen company: its short name, or its name without the legal form.
-- **Import from inFakt**: company data, bank accounts, number formats, clients, products, invoices and corrections with their original PDFs.
+![Fakturozaur: lista faktur, edytor, statystyki i firmy](docs/ekrany.png)
 
-## Install
+- **Faktury**: z VAT w złotych, zwolnione z VAT, dla klientów zagranicznych i w innych walutach (VAT w złotych po kursie NBP) oraz korekty, także do faktur wystawionych poza KSeF.
+- **KSeF 2.0**: faktury FA(3) w sesji interaktywnej, logowanie certyfikatem KSeF albo tokenem. UPO zostaje zapisane.
+- **PDF** z kodem QR, po polsku, po angielsku albo w obu językach.
+- **Szablony**, które tworzą szkic na żądanie albo co miesiąc. Nic nie wysyła się bez kliknięcia.
+- **Zapisywanie**: szkic, klient, produkt i firma zmieniają się dopiero po „Zapisz”. Wyjście z niezapisanymi zmianami pyta, co z nimi zrobić. W trakcie pisania aplikacja trzyma osobną kopię, więc po awarii albo przypadkowym zamknięciu formularz wraca z wpisanymi danymi.
+- **Cofanie** (Ctrl+Z) każdej zmiany oprócz wysłanej faktury, do zamknięcia aplikacji. W edytorze krok po kroku.
+- **Archiwum** pod każdą listą, na to, co ma zostać, ale nie jest już używane.
+- **Produkty**: pozycję faktury wybiera się z listy produktów, wpisując część nazwy. Brakujący produkt można dodać z tego samego miejsca. Jednostka i stawka VAT wynikają z produktu, cenę można zmienić na fakturze. Produkty mogą być dla wszystkich albo tylko dla wybranych klientów.
+- **Rachunki bankowe**: firma może mieć kilka, także w jednej walucie. Faktura dostaje pierwszy rachunek w swojej walucie albo ten wybrany na niej.
+- **Statystyki**: sumy, najwięksi klienci i to, co się sprzedaje. Za 12 miesięcy, rok albo wszystkie lata, przewijane strzałkami, w dowolnej walucie. Każdy miesiąc jest pokazany na tle tych samych miesięcy z innych lat. Inne waluty są przeliczane po średnim kursie NBP z dnia wystawienia faktury (albo z ostatniego dnia przed nim, gdy tego dnia nie było tabeli). Z opcją *Po inflacji* kwoty są w cenach z ostatniego miesiąca wskaźnika cen konsumpcyjnych Eurostatu (HICP) dla kraju waluty; dla GBP i USD nie ma aktualnych danych. Kursy i ceny są zapisywane w bazie.
+- **Kilka firm** ze wspólnymi klientami i produktami. Pierwsza zakładka nazywa się jak wybrana firma: jej krótka nazwa albo nazwa bez formy prawnej.
+- **Import z inFaktu**: dane firmy, rachunki, formaty numerów, klienci, produkty, faktury i korekty z oryginalnymi PDF-ami.
 
-### Download
+## Instalacja
 
-Get `fakturozaur-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases](https://github.com/pies/fakturozaur/releases): **latest** is built from every change, and a version such as v1.0.0 stays as it is. Then:
+### Pobranie
+
+Pobierz `fakturozaur-linux-x86_64.tar.gz` (albo `aarch64` dla ARM) z [Releases](https://github.com/pies/fakturozaur/releases). **latest** jest budowane z każdej zmiany, a wersja taka jak v1.0.0 zostaje bez zmian. Potem:
 
     tar xzf fakturozaur-linux-x86_64.tar.gz
     cd fakturozaur-linux-x86_64
     ./install.sh
 
-The builds are made on Ubuntu 26.04, so they run on any Linux with GTK 4.21 and libadwaita 1.9 or later. Put the folder where it can stay first: the app runs from it.
+Wersje do pobrania są budowane na Ubuntu 26.04, więc działają na każdym Linuksie z GTK 4.21 i libadwaita 1.9 albo nowszymi. Najpierw przenieś folder tam, gdzie ma zostać: aplikacja uruchamia się z niego.
 
-### Build
+### Budowanie
 
     ./install.sh
 
-Needs Go 1.27, a C compiler, GTK 4 and libadwaita. The first build compiles the GTK bindings and takes several minutes. Without the development packages, `build.sh` gets their headers into `.sysroot`.
+Potrzebne są Go 1.27, kompilator C, GTK 4 i libadwaita. Pierwsze budowanie kompiluje biblioteki GTK dla Go i trwa kilka minut. Bez pakietów deweloperskich `build.sh` pobiera ich nagłówki do `.sysroot`.
 
 ### macOS
 
-Not tried on a Mac yet. With [Homebrew](https://brew.sh):
+Jeszcze niesprawdzone na Macu. Z [Homebrew](https://brew.sh):
 
-    macos/setup.sh                        # Go, GTK 4 and libadwaita
-    ./build.sh -o faktury . && ./faktury  # to run it from here
-    macos/package.sh                      # macos/out/Fakturozaur.app with GTK inside, and a zip
+    macos/setup.sh                        # Go, GTK 4 i libadwaita
+    ./build.sh -o faktury . && ./faktury  # uruchomienie na miejscu
+    macos/package.sh                      # macos/out/Fakturozaur.app z GTK w środku i plik zip
 
-The app needs the version of macOS that it was built on, or a newer one, and the same kind of processor. `macos/send.sh user@host` copies the source to another Mac.
+Aplikacja potrzebuje wersji macOS, na której ją zbudowano, albo nowszej, i tego samego rodzaju procesora. `macos/send.sh user@host` kopiuje źródła na innego Maca.
 
-## Where things are
+## Gdzie są dane
 
-- `~/.local/share/faktury/faktury.db` (on a Mac `~/Library/Application Support/Fakturozaur/faktury.db`): everything, including the XML that was sent. **Back this file up.**
-- The app was called Faktury at first. Its ID (`local.pies.Faktury`), program file and Linux data folder keep that name, so that data and keyring entries are still found.
-- Certificates, keys and tokens are in the system keyring, not in the database.
+- `~/.local/share/faktury/faktury.db` (na Macu `~/Library/Application Support/Fakturozaur/faktury.db`): wszystko, także wysłane XML-e. **Rób kopię zapasową tego pliku.**
+- Certyfikaty, klucze i tokeny są w systemowym pęku kluczy, nie w bazie.
+- Aplikacja nazywała się najpierw Faktury. Jej identyfikator (`local.pies.Faktury`), plik programu i folder danych na Linuksie zachowały tę nazwę, żeby dane i wpisy w pęku kluczy nadal się znajdowały.
 
-## How sending works
+## Jak działa wysyłka
 
-A draft, a client, a product or a company changes only when saved; leaving with changes asks about them (a template saves by itself). While a form is open, a copy of what is typed is kept apart in the settings table, and the next start opens the form again with it after a crash. The sale date is picked from three months, this one in the middle. A draft has no number or date. It gets both when it is sent, because KSeF treats an invoice with an earlier date as an offline one. The invoice is written down as *being sent* before anything goes out. If the connection breaks, the app closes the session and looks for the invoice by its hash, so it is never issued twice. When KSeF refuses an invoice, it becomes a draft again and its number is free.
+Szkic nie ma numeru ani daty. Dostaje je przy wysyłce, bo KSeF traktuje fakturę z wcześniejszą datą jak wystawioną offline. Zanim cokolwiek wyjdzie, faktura jest zapisywana jako *w trakcie wysyłki*. Gdy połączenie się zerwie, aplikacja zamyka sesję i szuka faktury po jej skrócie, więc faktura nigdy nie zostanie wystawiona dwa razy. Gdy KSeF odrzuci fakturę, wraca ona do szkiców, a jej numer jest wolny.
 
-Not supported: offline modes, advance and final invoices, margin schemes, OSS, attachments, receiving cost invoices.
+Datę sprzedaży wybiera się z kalendarza trzech miesięcy, z bieżącym pośrodku. Pusta oznacza dzień wysyłki.
 
-## Test
+Nieobsługiwane: tryby offline, faktury zaliczkowe i końcowe, procedury marży, OSS, załączniki, odbieranie faktur kosztowych.
+
+## Testy
 
     go test ./internal/...
-    KSEF_LIVE=1 go test ./internal/ksef -run Live -v   # sends invented invoices to KSeF's test environment
-    PDF_OUT=/some/dir go test ./internal/pdf           # keeps the PDFs to look at
-    NBP_LIVE=1 go test ./internal/nbp                  # asks NBP for rates
-    PRICES_LIVE=1 go test ./internal/prices            # asks Eurostat for prices
+    KSEF_LIVE=1 go test ./internal/ksef -run Live -v   # wysyła wymyślone faktury do testowego KSeF
+    PDF_OUT=/jakiś/folder go test ./internal/pdf       # zostawia PDF-y do obejrzenia
+    NBP_LIVE=1 go test ./internal/nbp                  # pyta NBP o kursy
+    PRICES_LIVE=1 go test ./internal/prices            # pyta Eurostat o ceny
 
-`TestScreens` in `internal/ui` clicks through the app and takes pictures; it needs a display of its own (see the test). The FA(3) schema in `internal/invoice/testdata` comes from [CIRFMF/ksef-docs](https://github.com/CIRFMF/ksef-docs).
+`TestScreens` w `internal/ui` przeklikuje aplikację i robi zrzuty ekranu; potrzebuje osobnego ekranu (szczegóły w teście). Schemat FA(3) w `internal/invoice/testdata` pochodzi z [CIRFMF/ksef-docs](https://github.com/CIRFMF/ksef-docs).
 
-## License
+## Licencja
 
-MIT, see `LICENSE`. Other software it uses is listed in `THIRD_PARTY.md`.
+MIT, zob. `LICENSE`. Używane biblioteki i ich licencje są w `THIRD_PARTY.md`.
