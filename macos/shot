@@ -1,0 +1,4 @@
+#!/bin/bash
+# For TestScreens in internal/ui: UI_SHOT=macos/shot UI_SHOTS=folder go test ./internal/ui -run Screens
+[ "${1:-}" = screenshot ] && exec screencapture -x "$2"
+exit 1

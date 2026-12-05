@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5cbd92"/><stop offset="1" stop-color="#379a70"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3f1ea"/>
+    </linearGradient>
+  </defs>
+  <!-- legs -->
+  <g fill="#28734f">
+    <rect x="26" y="98" width="10" height="20" rx="3"/>
+    <rect x="44" y="98" width="10" height="20" rx="3"/>
+    <rect x="74" y="98" width="10" height="20" rx="3"/>
+    <rect x="92" y="98" width="10" height="20" rx="3"/>
+  </g>
+  <!-- arms -->
+  <g fill="#2f8560">
+    <rect x="2" y="52" width="16" height="18" rx="4"/>
+    <rect x="110" y="52" width="16" height="18" rx="4"/>
+  </g>
+  <!-- head, with depth -->
+  <rect x="12" y="16" width="104" height="92" rx="16" fill="#28734f"/>
+  <rect x="12" y="12" width="104" height="92" rx="16" fill="url(#body)"/>
+  <rect x="12.5" y="12.5" width="103" height="91" rx="15.5" fill="none" stroke="#fff" stroke-opacity=".18"/>
+  <!-- face = invoice: folded corner, torn-off bottom edge -->
+  <path d="M36 20h54l14 14v55l-8 6.5-8-6.5-8 6.5-8-6.5-8 6.5-8-6.5-8 6.5-8-6.5-8 6.5-8-6.5V32a12 12 0 0 1 12-12z" transform="translate(0 2.5)" fill="#28734f" fill-opacity=".55"/>
+  <path d="M36 20h54l14 14v55l-8 6.5-8-6.5-8 6.5-8-6.5-8 6.5-8-6.5-8 6.5-8-6.5-8 6.5-8-6.5V32a12 12 0 0 1 12-12z" fill="url(#paper)"/>
+  <path d="M90 20l14 14H94a4 4 0 0 1-4-4z" fill="#a9d6c0"/>
+  <!-- eyes -->
+  <rect x="40" y="35" width="11" height="22" rx="2.5" fill="#2d2830"/>
+  <rect x="77" y="35" width="11" height="22" rx="2.5" fill="#2d2830"/>
+  <!-- mouth: "zł" -->
+  <path d="M51 69h11L51 82h11M73 63v19M68.5 75l9-5" fill="none" stroke="#379a70" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
