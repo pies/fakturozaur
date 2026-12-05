@@ -16,6 +16,18 @@ A GNOME app (Go, GTK 4, libadwaita) that makes invoices and sends them to KSeF, 
 
 ## Install
 
+### Download
+
+Get `fakturozaur-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases](https://github.com/pies/fakturozaur/releases): **latest** is built from every change, and a version such as v1.0.0 stays as it is. Then:
+
+    tar xzf fakturozaur-linux-x86_64.tar.gz
+    cd fakturozaur-linux-x86_64
+    ./install.sh
+
+The builds are made on Ubuntu 26.04, so they run on any Linux with GTK 4.21 and libadwaita 1.9 or later. Put the folder where it can stay first: the app runs from it.
+
+### Build
+
     ./install.sh
 
 Needs Go 1.27, a C compiler, GTK 4 and libadwaita. The first build compiles the GTK bindings and takes several minutes. Without the development packages, `build.sh` gets their headers into `.sysroot`.

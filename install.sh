@@ -1,9 +1,12 @@
 #!/bin/sh
-# Build Fakturozaur and add it to the current user's apps. It runs from this folder.
+# Build Fakturozaur (unless this is a downloaded build) and add it to the current user's apps.
+# It runs from this folder.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-"$here/build.sh" -o "$here/faktury" .
+if [ -f "$here/main.go" ]; then
+  "$here/build.sh" -o "$here/faktury" .
+fi
 mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps"
 cp "$here/data/local.pies.Faktury.svg" "$data/icons/hicolor/scalable/apps/"
 cat > "$data/applications/local.pies.Faktury.desktop" <<DESKTOP

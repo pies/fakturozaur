@@ -1,0 +1,87 @@
+# Builds Fakturozaur for x86-64 and ARM64 and publishes it:
+# - every push to main replaces the "latest" pre-release;
+# - a tag such as v1.2.0 makes a release of its own.
+# It builds on Ubuntu 26.04, the first Ubuntu with GTK 4.21 and libadwaita 1.9, so the binary
+# runs on that or any newer Linux (see README).
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+# A build that runs finishes (so its Go build cache is saved and the next ones are quick); of the
+# pushes meanwhile only the last one is built after it.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:26.04
+    steps:
+      - name: Install the build tools and GTK's development files
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git gcc pkg-config libgtk-4-dev libadwaita-1-dev libgirepository-1.0-dev
+      - uses: actions/checkout@v5
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE" # for the version in the binary
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test ./internal/...
+      - name: Build
+        run: ./build.sh -trimpath -ldflags=-s -o faktury .
+      - name: Pack
+        run: |
+          dir=fakturozaur-linux-${{ matrix.arch }}
+          mkdir -p "$dir/data"
+          cp faktury install.sh README.md LICENSE THIRD_PARTY.md "$dir/"
+          cp data/local.pies.Faktury.svg "$dir/data/"
+          tar czf "$dir.tar.gz" "$dir"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux-${{ matrix.arch }}
+          path: fakturozaur-linux-${{ matrix.arch }}.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: A release for the tag, with its part of CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v v="## $version" '$0 == v {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md dist/*.tar.gz
+      - name: The latest build from main
+        if: github.ref == 'refs/heads/main'
+        run: |
+          gh release delete latest --yes || true
+          git tag -f latest
+          git push -f origin refs/tags/latest
+          gh release create latest --verify-tag --prerelease --title "Latest build" \
+            --notes "Built from ${GITHUB_SHA::7} on main. Every push to main replaces it. What it has: [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CHANGELOG.md)." \
+            dist/*.tar.gz
