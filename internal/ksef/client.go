@@ -245,7 +245,16 @@ func (c *Client) Login(ctx context.Context) error {
 	return err
 }
 
-func (c *Client) token(ctx context.Context) (string, error) {
+// ErrLogin is in the errors of a login that KSeF refused.
+var ErrLogin = errors.New("KSeF nie przyjął logowania")
+
+func (c *Client) token(ctx context.Context) (token string, err error) {
+	defer func() {
+		var e *Error
+		if errors.As(err, &e) {
+			err = fmt.Errorf("%w: %w", ErrLogin, err)
+		}
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.access.valid() {

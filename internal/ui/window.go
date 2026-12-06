@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"html"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -27,7 +30,6 @@ type Window struct {
 	toasts      *adw.ToastOverlay
 	nav         *adw.NavigationView
 	stack       *adw.ViewStack
-	pick        *adw.Bin
 	banner      *adw.Banner
 	search      string
 	lists       map[string]*adw.Bin
@@ -44,6 +46,8 @@ type Window struct {
 	unfolded   map[string]bool    // the archives that are open
 	company    *invoice.Company
 	companyTab *adw.ViewStackPage // named after the company
+	fetched    map[int64]string   // companies whose received invoices were asked for, and what came of it
+	paidShown  func(*office.Got)  // shows a change of a received invoice's payment without building the page again
 }
 
 // New makes the window.
@@ -60,7 +64,7 @@ func New(app *adw.Application, o *office.Office) *Window {
 
 	w.stack = adw.NewViewStack()
 	for _, p := range [][3]string{{"companies", "Firmy", "user-home-symbolic"},
-		{"invoices", "Faktury", "x-office-document-symbolic"}, {"clients", "Klienci", "system-users-symbolic"},
+		{"invoices", "Faktury", "x-office-document-symbolic"}, {"received", "Otrzymane", "mail-inbox-symbolic"}, {"clients", "Klienci", "system-users-symbolic"},
 		{"products", "Produkty", "view-list-symbolic"},
 		{"templates", "Szablony", "view-refresh-symbolic"}, {"stats", "Statystyki", chartIcon()}} {
 		w.lists[p[0]] = adw.NewBin()
@@ -76,9 +80,7 @@ func New(app *adw.Application, o *office.Office) *Window {
 	tabs.SetPolicy(adw.ViewSwitcherPolicyWide)
 	head := adw.NewHeaderBar()
 	head.SetTitleWidget(tabs)
-	w.pick = adw.NewBin()
 	head.PackStart(iconButton("emblem-system-symbolic", "Ustawienia", w.settings))
-	head.PackStart(w.pick)
 	w.back = iconButton("edit-undo-symbolic", "", w.undo)
 	head.PackEnd(w.back)
 	w.banner = adw.NewBanner("")
@@ -119,6 +121,28 @@ func New(app *adw.Application, o *office.Office) *Window {
 	w.toasts.SetChild(w.branded(w.nav))
 	w.SetContent(w.toasts)
 
+	outside := gtk.NewGestureClick() // a click beside a dialog closes it
+	outside.SetPropagationPhase(gtk.PhaseCapture)
+	outside.ConnectPressed(func(_ int, x, y float64) {
+		d := w.VisibleDialog()
+		if d == nil {
+			return
+		}
+		sheet := sheetOf(d)
+		if sheet == nil {
+			return
+		}
+		b, ok := gtk.BaseWidget(sheet).ComputeBounds(w)
+		if !ok {
+			return
+		}
+		fx, fy := float32(x), float32(y)
+		if fx < b.X() || fy < b.Y() || fx > b.X()+b.Width() || fy > b.Y()+b.Height() {
+			outside.SetState(gtk.EventSequenceClaimed)
+			d.Close() // the same as Esc: a form with changes asks first
+		}
+	})
+	w.AddController(outside)
 	w.ConnectCloseRequest(func() bool { // not with a draft that is not saved
 		if e := w.editor; e != nil && w.nav.VisiblePage() == e.page && e.unsaved() {
 			e.leave(w.Close)
@@ -167,31 +191,23 @@ func (w *Window) reload() {
 	if w.fail("Nie udało się odczytać bazy", err) {
 		return
 	}
+	w.inOrder(all)
 	old := w.company
 	w.companies, w.company = all, nil
-	names, at := []string{}, 0
-	active := slices.DeleteFunc(slices.Clone(all), func(c *invoice.Company) bool { return c.Hidden })
-	for i, c := range active {
-		names = append(names, cut(c.Name, 22))
-		if old != nil && c.ID == old.ID {
-			at = i
+	var chosen int64 // the one chosen last, also in an earlier run
+	if old != nil {
+		chosen = old.ID
+	} else if v, _ := w.Office.Setting("company"); v != "" {
+		chosen, _ = strconv.ParseInt(v, 10, 64)
+	}
+	for _, c := range all {
+		if !c.Hidden && (w.company == nil || c.ID == chosen) {
+			w.company = c
+		}
+		if !c.Hidden && c.ID == chosen {
+			break
 		}
 	}
-	if len(active) > 0 {
-		w.company = active[at]
-		d := gtk.NewDropDownFromStrings(names)
-		d.SetTooltipText("Firma, która wystawia faktury")
-		d.SetSelected(uint(at))
-		d.NotifyProperty("selected", func() {
-			if i := int(d.Selected()); i < len(active) {
-				w.company = active[i]
-				w.companyTab.SetTitle(cut(w.company.ShortName(), 20))
-				w.refresh()
-			}
-		})
-		w.pick.SetChild(d)
-	}
-	w.pick.SetVisible(len(active) > 1)
 	w.companyTab.SetTitle("Firmy")
 	if w.company != nil {
 		w.companyTab.SetTitle(cut(w.company.ShortName(), 20))
@@ -205,6 +221,101 @@ func cut(s string, n int) string {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// sheetOf is the part of a dialog that shows: the dialog itself covers the window.
+func sheetOf(x gtk.Widgetter) gtk.Widgetter {
+	b := gtk.BaseWidget(x)
+	if b.CSSName() == "sheet" && b.Visible() {
+		return x
+	}
+	for c := b.FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
+		if s := sheetOf(c); s != nil {
+			return s
+		}
+	}
+	return nil
+}
+
+// draggable lets a company's row be dragged to another place in the list.
+func (w *Window) draggable(r *adw.ActionRow, id int64) {
+	handle := gtk.NewImageFromIconName("list-drag-handle-symbolic")
+	handle.SetTooltipText("Przeciągnij, żeby zmienić kolejność")
+	handle.AddCSSClass("dim-label")
+	r.AddPrefix(handle)
+	src := gtk.NewDragSource()
+	src.SetActions(gdk.ActionMove)
+	src.ConnectPrepare(func(x, y float64) *gdk.ContentProvider {
+		return gdk.NewContentProviderForValue(coreglib.NewValue(id))
+	})
+	src.ConnectDragBegin(func(gdk.Dragger) {
+		src.SetIcon(gtk.NewWidgetPaintable(r), 20, 20)
+	})
+	r.AddController(src)
+	drop := gtk.NewDropTarget(coreglib.TypeInt64, gdk.ActionMove)
+	drop.ConnectDrop(func(v *coreglib.Value, x, y float64) bool {
+		moved, ok := v.GoValue().(int64)
+		if !ok || moved == id {
+			return false
+		}
+		w.reorder(moved, id, y > float64(r.Height())/2)
+		return true
+	})
+	r.AddController(drop)
+}
+
+// reorder puts a company before another one, or after it.
+func (w *Window) reorder(moved, at int64, after bool) {
+	var ids []int64
+	for _, c := range w.companies {
+		if c.ID != moved {
+			ids = append(ids, c.ID)
+		}
+	}
+	i := slices.Index(ids, at)
+	if after {
+		i++
+	}
+	ids = slices.Insert(ids, i, moved)
+	var order []string
+	for _, id := range ids {
+		order = append(order, strconv.FormatInt(id, 10))
+	}
+	w.fail("Nie udało się zapisać kolejności", w.Office.SaveSetting("company-order", strings.Join(order, ",")))
+	w.reload()
+}
+
+// inOrder sorts the companies as they were dragged; the ones that never were come last.
+func (w *Window) inOrder(all []*invoice.Company) {
+	v, _ := w.Office.Setting("company-order")
+	place := map[int64]int{}
+	for i, s := range strings.Split(v, ",") {
+		if id, err := strconv.ParseInt(s, 10, 64); err == nil {
+			place[id] = i + 1
+		}
+	}
+	slices.SortStableFunc(all, func(a, b *invoice.Company) int {
+		pa, pb := place[a.ID], place[b.ID]
+		if pa == 0 {
+			pa = len(place) + 1
+		}
+		if pb == 0 {
+			pb = len(place) + 1
+		}
+		return pa - pb
+	})
+}
+
+// choose makes a company the one that issues invoices, also at the next start.
+func (w *Window) choose(c *invoice.Company) {
+	w.remember(c)
+	w.toast("Wybrano firmę " + c.ShortName())
+}
+
+// remember selects a company, also for the next start.
+func (w *Window) remember(c *invoice.Company) {
+	w.Office.SaveSetting("company", strconv.FormatInt(c.ID, 10)) // at worst, the first one comes at the next start
+	w.setCompany(c)
 }
 
 // setCompany selects a company.
@@ -280,6 +391,8 @@ func (w *Window) refresh() {
 		bin.SetChild(w.products())
 	case "templates":
 		bin.SetChild(w.templates())
+	case "received":
+		bin.SetChild(w.received())
 	case "stats":
 		bin.SetChild(w.statistics())
 	case "companies":
@@ -318,7 +431,7 @@ func (w *Window) addTest() {
 		})
 	}, func(err error) {
 		if !w.fail("Nie udało się dodać firmy testowej", err) {
-			w.setCompany(c)
+			w.remember(c)
 			w.toastUndo("Firma testowa jest gotowa do wysyłania faktur", w.undo)
 			w.showUndo()
 		}
@@ -520,14 +633,26 @@ var monthsIn = []string{"styczniu", "lutym", "marcu", "kwietniu", "maju", "czerw
 
 // top is the line above a list: what it has or a hint, and the button that adds to it.
 func top(text, add string, f func(), more ...*gtk.Button) gtk.Widgetter {
-	box := gtk.NewBox(gtk.OrientationHorizontal, 12)
+	return topWith(topLabel(text), add, f, more...)
+}
+
+// topLabel is the text of a top line, to change later.
+func topLabel(text string) *gtk.Label {
 	l := gtk.NewLabel(text)
 	l.SetWrap(true)
 	l.SetXAlign(0)
 	l.SetHExpand(true)
 	l.AddCSSClass("dim-label")
+	return l
+}
+
+func topWith(l *gtk.Label, add string, f func(), more ...*gtk.Button) gtk.Widgetter {
+	box := gtk.NewBox(gtk.OrientationHorizontal, 12)
 	box.Append(l)
-	for _, b := range append(more, button(add, f, "suggested-action")) {
+	if add != "" {
+		more = append(more, button(add, f, "suggested-action"))
+	}
+	for _, b := range more {
 		b.SetVAlign(gtk.AlignCenter)
 		box.Append(b)
 	}
@@ -619,6 +744,34 @@ func (w *Window) clients() gtk.Widgetter {
 // productCount is "1 produkt", "3 produkty" or "5 produktów".
 func productCount(n int) string {
 	return plural(n, "produkt", "produkty", "produktów")
+}
+
+// ksefBadge shows the state of a company's access to KSeF: green if it works (orange for the
+// test KSeF), red if KSeF
+// refused the last login, grey if there is none.
+func (w *Window) ksefBadge(c *invoice.Company) *gtk.Label {
+	state, why := w.Office.KSeFState(c)
+	l := gtk.NewLabel("KSeF")
+	if c.Env == invoice.Test {
+		l.SetText("Testowy KSeF")
+	}
+	l.SetVAlign(gtk.AlignCenter)
+	l.AddCSSClass("ksef")
+	switch state {
+	case office.Connected:
+		l.AddCSSClass("connected")
+		l.SetTooltipText("Dostęp do KSeF działa")
+		if c.Env == invoice.Test {
+			l.AddCSSClass("test")
+			l.SetTooltipText("Dostęp do testowego KSeF działa")
+		}
+	case office.Refused:
+		l.AddCSSClass("refused")
+		l.SetTooltipText("KSeF nie przyjął logowania: " + why)
+	default:
+		l.SetTooltipText("Firma nie ma jeszcze dostępu do KSeF")
+	}
+	return l
 }
 
 // tag is a short note beside a row's title, such as whom a product is for.
@@ -734,18 +887,46 @@ func (w *Window) templates() gtk.Widgetter {
 
 func (w *Window) companyList() gtk.Widgetter {
 	list := w.shelf(store.Companies)
+	active := 0
+	for _, c := range w.companies {
+		if !c.Hidden {
+			active++
+		}
+	}
 	for _, c := range w.companies {
 		info := "NIP " + c.NIP
 		if c.Env == invoice.Test {
 			info += " · testowa"
 		}
 		list.add(c.ID, c.Name, c.Hidden, func(move *gtk.Button) gtk.Widgetter {
-			r := link(c.Name, info, func() { w.editCompany(c) })
+			r := row(c.Name, info)
+			if !c.Hidden && active > 1 {
+				w.draggable(r, c.ID)
+			}
+			if w.company != nil && c.ID == w.company.ID {
+				mark := gtk.NewImageFromIconName("object-select-symbolic")
+				mark.SetTooltipText("Ta firma wystawia faktury")
+				mark.AddCSSClass("accent")
+				r.AddPrefix(mark)
+			} else if !c.Hidden {
+				r.SetActivatable(true)
+				r.SetTooltipText("Kliknij, żeby wystawiać faktury jako ta firma")
+				r.ConnectActivated(func() { w.choose(c) })
+				r.AddPrefix(gtk.NewImageFromIconName("")) // in line with the mark
+			}
+			r.AddSuffix(w.ksefBadge(c))
+			edit := iconButton("document-edit-symbolic", "Zmień dane firmy", func() { w.editCompany(c) })
+			edit.SetVAlign(gtk.AlignCenter)
+			edit.AddCSSClass("flat")
+			r.AddSuffix(edit)
 			r.AddSuffix(move)
 			return r
 		})
 	}
 	list.done("Wszystkie firmy są w archiwum")
 	text := "Faktury, szablony i dostęp do KSeF ma każda firma osobno. Klientów i produkty widzą wszystkie."
+	if len(w.companies) > 1 {
+		text = "Kliknij firmę, żeby wystawiać faktury jako ona. Faktury, szablony i dostęp do KSeF ma każda osobno, klientów i produkty wspólne."
+	}
 	return column(wide, top(text, "Nowa firma", func() { w.editCompany(nil) }, button("Nowa firma testowa", w.addTest)), list.box)
 }

@@ -293,7 +293,11 @@ func (w *Window) kept(title, action string, b *backup, save func() error, groups
 	d.SetContentHeight(680)
 	head := adw.NewHeaderBar()
 	head.SetShowEndTitleButtons(false)
-	head.PackStart(button("Anuluj", func() { d.Close() }))
+	closeLabel := "Anuluj"
+	if save == nil { // only to read
+		closeLabel = "Zamknij"
+	}
+	head.PackStart(button(closeLabel, func() { d.Close() }))
 	saves := func() bool {
 		err := save()
 		ok := err != errStay && !w.fail("Popraw dane", err)
@@ -310,6 +314,8 @@ func (w *Window) kept(title, action string, b *backup, save func() error, groups
 		}, "suggested-action"))
 	}
 	if b != nil {
+		b.settle()
+		glib.IdleAdd(b.settle) // and after the fields have set themselves up
 		d.SetCanClose(false)
 		d.ConnectCloseAttempt(func() {
 			if !b.changed() {
@@ -391,6 +397,15 @@ box.chart { padding: 14px 16px 10px 12px; }
 box.key-now { min-width: 12px; min-height: 12px; border-radius: 3px; background: var(--accent-bg-color); }
 box.key-before { min-width: 8px; min-height: 8px; border-radius: 99px; background: alpha(currentColor, 0.6); margin: 0 2px; }
 popover.chart-tip > contents { padding: 10px 12px; }
+label.ksef { font-size: 0.8em; font-weight: bold; padding: 1px 8px; border-radius: 99px; color: alpha(currentColor, 0.55); background: alpha(currentColor, 0.1); }
+label.ksef.connected { color: @success_color; background: alpha(@success_color, 0.15); }
+label.ksef.connected.test { color: @warning_color; background: alpha(@warning_color, 0.15); }
+label.badge { font-size: 0.8em; font-weight: bold; padding: 1px 8px; border-radius: 99px; color: alpha(currentColor, 0.6); background: alpha(currentColor, 0.1); }
+label.badge.red { color: @error_color; background: alpha(@error_color, 0.15); }
+label.badge.orange { color: #e66100; background: alpha(#e66100, 0.15); }
+label.badge.yellow { color: #b88a00; background: alpha(#e5a50a, 0.2); }
+row.paid { opacity: 0.55; }
+label.ksef.refused { color: @error_color; background: alpha(@error_color, 0.15); }
 popover.dates > contents { padding: 12px; }
 popover.dates calendar { border: none; background: none; }
 popover.dates calendar > grid > label.day-number.other-month { color: transparent; }

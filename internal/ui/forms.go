@@ -519,7 +519,7 @@ func (w *Window) importInfakt(c *invoice.Company) {
 			w.showUndo()
 			if got != nil && got.Company.ID != 0 {
 				c = got.Company // another try goes on with it
-				w.setCompany(c)
+				w.remember(c)
 			}
 			if errors.Is(err, context.Canceled) {
 				w.toast("Import przerwany. To, co już doszło, zostaje.")
@@ -656,17 +656,20 @@ func (w *Window) editCompany(old *invoice.Company) {
 		if err := c.Check(); err != nil {
 			return err
 		}
-		label := "Zmieniono dane firmy " + c.Name
-		if c.ID == 0 {
+		label, added := "Zmieniono dane firmy "+c.Name, c.ID == 0
+		if added {
 			label = "Dodano firmę " + c.Name
 		}
 		if err := w.do(label, func() error { return w.Office.SaveCompany(&c) }); err != nil {
 			return err
 		}
-		if c.Hidden {
-			w.reload()
-		} else {
+		switch {
+		case added:
+			w.remember(&c) // a new one issues the invoices
+		case !c.Hidden && w.company != nil && w.company.ID == c.ID:
 			w.setCompany(&c)
+		default:
+			w.reload()
 		}
 		return nil
 	}
@@ -685,7 +688,9 @@ func (w *Window) editCompany(old *invoice.Company) {
 	}
 	var d *adw.Dialog
 	more := group("")
-	more.Add(link("Dostęp do KSeF", about, func() { d.Close(); w.access(old) }))
+	access := link("Dostęp do KSeF", about, func() { d.Close(); w.access(old) })
+	access.AddPrefix(w.ksefBadge(old))
+	more.Add(access)
 	more.Add(link("Importuj z inFaktu", "Dane firmy, rachunki, klienci, produkty i faktury", func() { d.Close(); w.importInfakt(old) }))
 	more.Add(link("Usuń firmę", "Razem ze szkicami i szablonami", func() {
 		w.ask("Usunąć firmę?", old.Name+" zniknie razem z fakturami, szkicami, szablonami i dostępem do KSeF. Możesz to cofnąć, dopóki nie zamkniesz aplikacji.", "Usuń firmę", nil, func() {
@@ -723,7 +728,7 @@ func (w *Window) access(c *invoice.Company) {
 	cert.Add(pass)
 
 	old := group("Albo token KSeF")
-	old.SetDescription("Potrzebuje uprawnienia do wystawiania faktur. Przepisy ograniczają ważność tokenów, więc certyfikat wystarczy na dłużej.")
+	old.SetDescription("Przy generowaniu tokenu w Aplikacji Podatnika zaznacz „wystawianie faktur” (wysyłka, jej stan i UPO) oraz „przeglądanie faktur” (faktury przychodzące). Innych uprawnień aplikacja nie używa, a token z mniejszymi jest bezpieczniejszy. Przepisy ograniczają ważność tokenów, więc certyfikat wystarczy na dłużej.")
 	secret := adw.NewPasswordEntryRow()
 	secret.SetTitle("Token")
 	secret.ConnectChanged(func() { token = strings.TrimSpace(secret.Text()) })
@@ -754,7 +759,28 @@ func (w *Window) access(c *invoice.Company) {
 			}
 		})
 		return errStay
-	}, cert, old)
+	}, cert, old, ksefHelp(w, c.Env))
+}
+
+// ksefHelp links to where a certificate or a token comes from.
+func ksefHelp(w *Window, env invoice.Env) gtk.Widgetter {
+	g := group("Skąd je wziąć")
+	web := func(title, about, uri string) {
+		r := row(title, about)
+		r.SetActivatable(true)
+		r.SetTooltipText(uri)
+		r.ConnectActivated(func() { w.launch(uri) })
+		r.AddSuffix(gtk.NewImageFromIconName("adw-external-link-symbolic"))
+		g.Add(r)
+	}
+	if env == invoice.Test {
+		web("Aplikacja Podatnika KSeF, wersja testowa", "Certyfikaty i tokeny do testów, tylko z wymyślonymi danymi", "https://ap-test.ksef.mf.gov.pl/")
+	} else {
+		web("Aplikacja Podatnika KSeF", "Zaloguj się Profilem Zaufanym albo podpisem. Certyfikat: Certyfikat › Wnioskuj o certyfikat. Tam też wygenerujesz token.", "https://ap.ksef.mf.gov.pl/web/")
+	}
+	web("Krok po kroku: jak uzyskać dostęp do KSeF", "Poradnik Ministerstwa Finansów dla JDG i małych firm", "https://ksef.podatki.gov.pl/krok-po-kroku-jdg-i-msp")
+	web("Certyfikaty KSeF", "Czym są, na ile wystarczają i ile można ich mieć", "https://ksef.podatki.gov.pl/informacje-ogolne-ksef-20/certyfikaty-ksef/")
+	return g
 }
 
 // errStay keeps a form open without a message.

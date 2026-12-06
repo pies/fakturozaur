@@ -22,6 +22,22 @@ type fake struct {
 	waitErr error
 	refuse  string
 	got     map[string][]byte
+	inbox   []ksef.Received // invoices the company got
+	asked   []time.Time     // since when Received was asked
+}
+
+func (f *fake) Received(_ context.Context, since, _ time.Time) ([]ksef.Received, error) {
+	f.asked = append(f.asked, since)
+	var all []ksef.Received
+	for _, r := range f.inbox {
+		if t, _ := time.Parse(time.RFC3339, r.Stored); !t.Before(since) {
+			all = append(all, r)
+		}
+	}
+	return all, nil
+}
+func (f *fake) InvoiceXML(_ context.Context, n string) ([]byte, error) {
+	return []byte("<Faktura>" + n + "</Faktura>"), nil
 }
 
 func (f *fake) Login(context.Context) error { return nil }

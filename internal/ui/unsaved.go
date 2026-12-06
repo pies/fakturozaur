@@ -15,13 +15,14 @@ import (
 // apart from what is saved, which changes only when the user says so. After a crash, or when
 // the app was closed, the next start opens the form again with it.
 type backup struct {
-	w     *Window
-	key   string
-	value func() any // what is edited now
-	start string     // as it is saved
-	last  string     // as it was kept
-	timer glib.SourceHandle
-	done  bool
+	w        *Window
+	key      string
+	value    func() any // what is edited now
+	start    string     // as it is saved
+	last     string     // as it was kept
+	timer    glib.SourceHandle
+	done     bool
+	restored bool // from an older copy
 }
 
 // keep starts a backup. If an older one is there, put gets it, to edit it again.
@@ -32,6 +33,7 @@ func (w *Window) keep(key string, value func() any, put func([]byte) error) *bac
 	all, err := w.Office.Unsaved()
 	if old := all[key]; err == nil && old != "" && old != b.start && put([]byte(old)) == nil {
 		b.last = old
+		b.restored = true
 		w.toast("Przywrócono niezapisane zmiany")
 	}
 	b.timer = glib.TimeoutAdd(700, func() bool { b.check(); return true })
@@ -41,6 +43,15 @@ func (w *Window) keep(key string, value func() any, put func([]byte) error) *bac
 func (b *backup) now() string {
 	j, _ := json.Marshal(b.value())
 	return string(j)
+}
+
+// settle takes what is edited as the start, once the form shows it: its fields may tidy what
+// they show (a price, a rate), which is not a change.
+func (b *backup) settle() {
+	if !b.restored && !b.done {
+		b.start = b.now()
+		b.last = b.start
+	}
 }
 
 // changed is whether what is edited differs from what is saved.
@@ -93,8 +104,7 @@ func (b *backup) stop() {
 // askToSave asks what to do with the changes, then saves or drops them and goes.
 func (w *Window) askToSave(text string, save func() bool, goes func()) {
 	d := adw.NewAlertDialog("Zapisać zmiany?", text)
-	d.AddResponse("cancel", "Anuluj")
-	d.AddResponse("ignore", "Zignoruj")
+	d.AddResponse("ignore", "Pomiń") // closing it, with Esc, is to go on editing
 	d.AddResponse("save", "Zapisz")
 	d.SetResponseAppearance("ignore", adw.ResponseDestructive)
 	d.SetResponseAppearance("save", adw.ResponseSuggested)

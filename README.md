@@ -14,7 +14,9 @@ Aplikacja na Linuksa (GNOME) do wystawiania faktur i wysyłania ich do KSeF. Nap
 - **Produkty**: pozycję faktury wybiera się z listy produktów, wpisując część nazwy. Brakujący produkt można dodać z tego samego miejsca. Jednostka i stawka VAT wynikają z produktu, cenę można zmienić na fakturze. Produkty mogą być dla wszystkich albo tylko dla wybranych klientów.
 - **Rachunki bankowe**: firma może mieć kilka, także w jednej walucie. Faktura dostaje pierwszy rachunek w swojej walucie albo ten wybrany na niej.
 - **Statystyki**: sumy, najwięksi klienci i to, co się sprzedaje. Za 12 miesięcy, rok albo wszystkie lata, przewijane strzałkami, w dowolnej walucie. Każdy miesiąc jest pokazany na tle tych samych miesięcy z innych lat. Inne waluty są przeliczane po średnim kursie NBP z dnia wystawienia faktury (albo z ostatniego dnia przed nim, gdy tego dnia nie było tabeli). Z opcją *Po inflacji* kwoty są w cenach z ostatniego miesiąca wskaźnika cen konsumpcyjnych Eurostatu (HICP) dla kraju waluty; dla GBP i USD nie ma aktualnych danych. Kursy i ceny są zapisywane w bazie.
-- **Kilka firm** ze wspólnymi klientami i produktami. Pierwsza zakładka nazywa się jak wybrana firma: jej krótka nazwa albo nazwa bez formy prawnej.
+- **Kilka firm** ze wspólnymi klientami i produktami. Firmę, która wystawia faktury, wybiera się kliknięciem na liście firm; aplikacja pamięta wybór. Kolejność firm zmienia się przeciąganiem. Pierwsza zakładka nazywa się jak wybrana firma: jej krótka nazwa albo nazwa bez formy prawnej.
+- **Faktury przychodzące**: lista faktur, na których firma jest nabywcą, pobierana z KSeF przy otwarciu zakładki i przyciskiem. Po kliknięciu: sprzedawca, pozycje, termin i rachunek do zapłaty (z kopiowaniem numeru) oraz XML do zapisania. Fakturę można oznaczyć jako zapłaconą: jest wtedy wyszarzona. Niezapłacone z terminem w ciągu tygodnia mają żółty znaczek, w ciągu dwóch dni pomarańczowy, a po terminie czerwony.
+- **Dostęp do KSeF**: certyfikat albo token. Token potrzebuje uprawnień „wystawianie faktur” i „przeglądanie faktur”; innych aplikacja nie używa. Znaczek KSeF przy firmie jest zielony, gdy dostęp działa (u firmy testowej pomarańczowy, z napisem „Testowy KSeF”), czerwony, gdy KSeF odrzucił ostatnie logowanie, i szary, gdy dostępu nie ustawiono. Okno dostępu ma linki do Aplikacji Podatnika KSeF i poradników Ministerstwa Finansów.
 - **Import z inFaktu**: dane firmy, rachunki, formaty numerów, klienci, produkty, faktury i korekty z oryginalnymi PDF-ami.
 
 ## Instalacja
@@ -57,7 +59,7 @@ Szkic nie ma numeru ani daty. Dostaje je przy wysyłce, bo KSeF traktuje faktur�
 
 Datę sprzedaży wybiera się z kalendarza trzech miesięcy, z bieżącym pośrodku. Pusta oznacza dzień wysyłki.
 
-Nieobsługiwane: tryby offline, faktury zaliczkowe i końcowe, procedury marży, OSS, załączniki, odbieranie faktur kosztowych.
+Nieobsługiwane: tryby offline, faktury zaliczkowe i końcowe, procedury marży, OSS, załączniki, księgowanie faktur przychodzących (są tylko do przeglądania).
 
 ## Testy
 

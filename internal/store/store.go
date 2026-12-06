@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS invoices (id INTEGER PRIMARY KEY AUTOINCREMENT,
 	data TEXT NOT NULL, xml BLOB, upo BLOB, pdf BLOB);
 CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS received (company_id INTEGER NOT NULL, ksef_number TEXT NOT NULL,
+	data TEXT NOT NULL, xml BLOB, PRIMARY KEY (company_id, ksef_number));
+CREATE TABLE IF NOT EXISTS received_paid (company_id INTEGER NOT NULL, ksef_number TEXT NOT NULL,
+	paid TEXT NOT NULL, PRIMARY KEY (company_id, ksef_number));
 CREATE UNIQUE INDEX IF NOT EXISTS invoice_numbers ON invoices (company_id, number) WHERE number <> '' AND status <> 'imported';
 `
 
@@ -444,4 +448,91 @@ func (s *Store) KeepUnsaved(key, value string) error {
 		return err
 	}
 	return s.SaveSetting("unsaved:"+key, value)
+}
+
+// SaveReceived keeps what KSeF says about an invoice a company got, by its KSeF number.
+func (s *Store) SaveReceived(company int64, ksefNumber string, data []byte) error {
+	_, err := s.db.Exec("INSERT INTO received (company_id, ksef_number, data) VALUES (?1,?2,?3) ON CONFLICT DO UPDATE SET data=?3",
+		company, ksefNumber, string(data))
+	return err
+}
+
+// Received are the kept invoices that a company got.
+func (s *Store) Received(company int64) ([][]byte, error) {
+	rows, err := s.db.Query("SELECT data FROM received WHERE company_id=?", company)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var all [][]byte
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		all = append(all, []byte(d))
+	}
+	return all, rows.Err()
+}
+
+// ReceivedXML is the kept XML of an invoice a company got, or nil.
+func (s *Store) ReceivedXML(company int64, ksefNumber string) ([]byte, error) {
+	var x []byte
+	err := s.db.QueryRow("SELECT xml FROM received WHERE company_id=? AND ksef_number=?", company, ksefNumber).Scan(&x)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return x, err
+}
+
+// SaveReceivedXML keeps the XML of an invoice a company got.
+func (s *Store) SaveReceivedXML(company int64, ksefNumber string, xml []byte) error {
+	_, err := s.db.Exec("UPDATE received SET xml=? WHERE company_id=? AND ksef_number=?", xml, company, ksefNumber)
+	return err
+}
+
+// ReceivedPaid are the days on which the received invoices of a company were marked paid.
+func (s *Store) ReceivedPaid(company int64) (map[string]string, error) {
+	rows, err := s.db.Query("SELECT ksef_number, paid FROM received_paid WHERE company_id=?", company)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		all[k] = v
+	}
+	return all, rows.Err()
+}
+
+// SetReceivedPaid marks a received invoice paid on a day, or not paid with "".
+func (s *Store) SetReceivedPaid(company int64, ksefNumber, day string) error {
+	if day == "" {
+		_, err := s.db.Exec("DELETE FROM received_paid WHERE company_id=? AND ksef_number=?", company, ksefNumber)
+		return err
+	}
+	_, err := s.db.Exec("INSERT INTO received_paid VALUES (?1,?2,?3) ON CONFLICT DO UPDATE SET paid=?3", company, ksefNumber, day)
+	return err
+}
+
+// ReceivedWithoutXML are the KSeF numbers of a company's received invoices whose XML is not kept.
+func (s *Store) ReceivedWithoutXML(company int64) ([]string, error) {
+	rows, err := s.db.Query("SELECT ksef_number FROM received WHERE company_id=? AND xml IS NULL", company)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var all []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		all = append(all, k)
+	}
+	return all, rows.Err()
 }

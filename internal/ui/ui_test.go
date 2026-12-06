@@ -3,9 +3,11 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"faktury/internal/invoice"
+	"faktury/internal/ksef"
 	"faktury/internal/office"
 	"faktury/internal/stats"
 	"faktury/internal/store"
@@ -260,6 +263,36 @@ func TestScreens(t *testing.T) {
 			w.stack.SetVisibleChildName("clients")
 			w.refresh()
 		},
+		func() { // a form that was only opened closes without asking
+			c, _ := w.Office.Clients()
+			p, _ := w.Office.Products()
+			for i, open := range []func(){
+				func() { w.editClient(c[0], nil) },
+				func() { w.editClient(&invoice.Client{IDKind: invoice.IDNIP, Country: "PL", Language: "pl"}, nil) },
+				func() { w.editProduct(p[0], nil) },
+				func() { w.editProduct(w.blankProduct(nil), nil) },
+				func() { w.editCompany(w.company) },
+				func() { w.editCompany(nil) },
+			} {
+				open()
+				for glib.MainContextDefault().Iteration(false) {
+				}
+				if sheet := sheetOf(w.dialogs[len(w.dialogs)-1]); sheet == nil {
+					t.Errorf("form %d has no sheet", i)
+				} else if b, ok := gtk.BaseWidget(sheet).ComputeBounds(w); !ok || int(b.Width()) >= w.Width() {
+					t.Errorf("form %d: a click beside it would not be seen (%v)", i, ok) // its bounds are the sheet, not the window
+				}
+				w.dialogs[len(w.dialogs)-1].Close()
+				for glib.MainContextDefault().Iteration(false) {
+				}
+				if len(w.dialogs) > 0 || w.VisibleDialog() != nil {
+					t.Errorf("form %d asks without changes", i)
+					for d := w.VisibleDialog(); d != nil; d = w.VisibleDialog() {
+						d.ForceClose()
+					}
+				}
+			}
+		},
 		func() {
 			shot("20-clients")
 			c, _ := w.Office.Clients()
@@ -313,6 +346,65 @@ func TestScreens(t *testing.T) {
 		},
 		func() {
 			shot("23-company-back")
+			for d := w.VisibleDialog(); d != nil; d = w.VisibleDialog() {
+				d.ForceClose()
+			}
+			second := &invoice.Company{Env: invoice.Prod, Name: "Druga Firma sp. z o.o.", NIP: "1111111111", Address1: "ul. Inna 3", Address2: "00-003 Warszawa",
+				NumberFormat: invoice.DefaultFormat, CorrectionFormat: invoice.DefaultCorrectionFormat, DefaultRate: "23"}
+			if err := w.Office.SaveCompany(second); err != nil {
+				t.Fatal(err)
+			}
+			first := w.company
+			w.reload()
+			w.reorder(second.ID, first.ID, false)
+			if w.companies[0].ID != second.ID || w.company.ID != first.ID {
+				t.Errorf("order %d %d, chosen %d", w.companies[0].ID, w.companies[1].ID, w.company.ID)
+			}
+			w.stack.SetVisibleChildName("companies")
+			w.refresh()
+		},
+		func() {
+			shot("23-companies")
+			sent, _ := w.Office.Invoice(draft.ID) // as if another company had sent it to this one
+			r := ksef.Received{KSeFNumber: "6841434639-20261205-ABCDEF-01", Number: sent.Number, IssueDate: sent.IssueDate,
+				Stored: "2026-12-05T10:00:00+00:00", Net: 1974.99, VAT: 454.25, Gross: 2429.24, Currency: "PLN", Type: "Vat"}
+			r.Seller.NIP, r.Seller.Name = "5265877635", "Dostawca sp. z o.o."
+			j, _ := json.Marshal(r)
+			w.Office.SaveReceived(w.company.ID, r.KSeFNumber, j)
+			w.Office.SaveReceivedXML(w.company.ID, r.KSeFNumber, sent.XML)
+			due := regexp.MustCompile(`<Termin>[^<]*</Termin>`)
+			for i, days := range []int{-5, 1, 4, -20} { // late, soon, in a week, and one that is paid
+				o := r
+				o.KSeFNumber, o.Number = fmt.Sprintf("%s-%d", r.KSeFNumber, i), fmt.Sprintf("FV/%d/11/2026", i+2)
+				o.Seller.Name = []string{"Hurtownia Beta", "Biuro Gamma", "Serwis Delta", "Media Epsilon"}[i]
+				j, _ := json.Marshal(o)
+				w.Office.SaveReceived(w.company.ID, o.KSeFNumber, j)
+				day := time.Now().AddDate(0, 0, days).Format(time.DateOnly)
+				w.Office.SaveReceivedXML(w.company.ID, o.KSeFNumber, due.ReplaceAll(sent.XML, []byte("<Termin>"+day+"</Termin>")))
+				if days == -20 {
+					w.Office.MarkPaid(w.company.ID, o.KSeFNumber, true)
+				}
+			}
+			w.fetched = map[int64]string{w.company.ID: ""} // not asked: KSeF has none for it
+			w.stack.SetVisibleChildName("received")
+			w.refresh()
+		},
+		func() {
+			shot("23-received")
+			all, _ := w.Office.Received(w.company.ID)
+			page := coreglib.InternObject(w.lists["received"].Child()).Native()
+			w.markPaid(w.company, all[1], true) // the page stays as it is, only the list changes
+			if now := coreglib.InternObject(w.lists["received"].Child()).Native(); now != page {
+				t.Error("marking paid built the page again")
+			}
+			w.markPaid(w.company, all[1], false)
+			w.showReceived(w.company, all[0])
+		},
+		func() {
+			shot("23-received-one")
+			for d := w.VisibleDialog(); d != nil; d = w.VisibleDialog() {
+				d.ForceClose()
+			}
 			w.Office.SaveSetting("theme", "dark")
 			setTheme("dark")
 			w.settings()

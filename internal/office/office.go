@@ -45,6 +45,8 @@ type gateway interface {
 	Find(ctx context.Context, session string, xml []byte) (string, error)
 	Wait(ctx context.Context, session, reference string) (*ksef.Result, error)
 	UPO(ctx context.Context, session, reference string) ([]byte, error)
+	Received(ctx context.Context, since, now time.Time) ([]ksef.Received, error)
+	InvoiceXML(ctx context.Context, ksefNumber string) ([]byte, error)
 }
 
 type real struct{ *ksef.Client }
@@ -96,6 +98,7 @@ func (o *Office) SetCredentials(ctx context.Context, c *invoice.Company, cr *kse
 	if err := writeSecret(strconv.FormatInt(c.ID, 10), string(data)); err != nil {
 		return fmt.Errorf("pęk kluczy systemu: %w", err)
 	}
+	o.note(c, nil)
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.clients[c.ID] = g
@@ -296,6 +299,7 @@ func (o *Office) Send(ctx context.Context, id int64, number string) (*invoice.In
 		return &draft, err
 	}
 	s, err := g.Open(ctx)
+	o.note(c, err)
 	if err != nil {
 		return &draft, err
 	}
