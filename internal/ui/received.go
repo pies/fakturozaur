@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -40,76 +41,68 @@ func (w *Window) received() gtk.Widgetter {
 		return empty("mail-inbox-symbolic", "Nie ma jeszcze faktur przychodzących", text,
 			button("Pobierz z KSeF", func() { w.fetchReceived(c, true) }, "pill", "suggested-action"))
 	}
-	list := boxed()
-	shown := map[string]func(){} // show a change of payment in a row
-	fill := func() {
-		list.RemoveAll()
-		shown = map[string]func(){}
-		for _, r := range all {
-			text := strings.ToLower(r.Number + " " + r.Seller.Name + " " + r.Seller.NIP + " " + r.KSeFNumber)
-			if !strings.Contains(text, strings.ToLower(w.search)) {
-				continue
-			}
-			name := r.Seller.Name
-			if name == "" {
-				name = "NIP " + r.Seller.NIP
-			}
-			info := r.Number + " · " + day(r.IssueDate)
-			if r.Type == "Kor" {
-				info = "Korekta " + info
-			}
-			if r.Due != "" {
-				info += " · termin " + day(r.Due)
-			}
-			item := row(name, info)
-			item.SetActivatable(true)
-			item.ConnectActivated(func() { w.showReceived(c, r) })
-			badge := gtk.NewLabel("")
-			badge.SetVAlign(gtk.AlignCenter)
-			item.AddSuffix(badge)
-			sum := gtk.NewLabel(money(r.Gross) + " " + r.Currency)
-			sum.AddCSSClass("numeric")
-			item.AddSuffix(sum)
-			var paid *gtk.Button
-			if r.Paid != "invoice" { // one that says it is paid stays so
-				paid = iconButton("", "", func() { w.markPaid(c, r, r.Paid == "") })
-				paid.SetVAlign(gtk.AlignCenter)
-				paid.AddCSSClass("flat")
-				item.AddSuffix(paid)
-			}
-			item.AddSuffix(gtk.NewImageFromIconName("go-next-symbolic"))
-			show := func() {
-				text, color := dueBadge(r, w.Office.Now())
-				badge.SetText(text)
-				badge.SetVisible(text != "")
-				badge.SetCSSClasses(append([]string{"badge"}, strings.Fields(color)...))
-				if paid != nil {
-					paid.SetIconName("object-select-symbolic")
-					paid.SetTooltipText("Oznacz jako zapłaconą")
-					if r.Paid != "" {
-						paid.SetIconName("edit-undo-symbolic")
-						paid.SetTooltipText("Oznacz jako niezapłaconą")
-					}
-				}
-				if r.Paid != "" {
-					item.AddCSSClass("paid")
-				} else {
-					item.RemoveCSSClass("paid")
-				}
-			}
-			show()
-			shown[r.KSeFNumber] = show
-			list.Append(item)
+	seller := func(r *office.Got) string { return cmp.Or(r.Seller.Name, "NIP "+r.Seller.NIP) }
+	numberOf := func(r *office.Got) string {
+		if r.Type == "Kor" {
+			return "Korekta " + r.Number
 		}
-		if list.FirstChild() == nil {
-			list.Append(row("Nic nie pasuje do wyszukiwania", ""))
-		}
+		return r.Number
 	}
-	s := gtk.NewSearchEntry()
-	s.SetPlaceholderText("Sprzedawca, numer, NIP")
-	s.SetText(w.search)
-	s.ConnectSearchChanged(func() { w.search = strings.TrimSpace(s.Text()); fill() })
-	fill()
+	dim := func(r *office.Got) []string { // a paid one is greyed out
+		if r.Paid != "" {
+			return []string{"paid"}
+		}
+		return nil
+	}
+	// not paid by the due date, the nearest first; paid ones last
+	due := func(r *office.Got) string {
+		if r.Paid != "" {
+			return "~" + r.Due
+		}
+		return cmp.Or(r.Due, "9999")
+	}
+	t := w.newTable("received", len(all), []col{
+		{title: "Sprzedawca", expand: true, cell: func(i int) gtk.Widgetter {
+			return two(seller(all[i]), all[i].Seller.NIP, dim(all[i])...)
+		}, order: func(a, b int) int { return polish(seller(all[a]), seller(all[b])) }},
+		{title: "Numer", cell: func(i int) gtk.Widgetter { return text(numberOf(all[i]), append(dim(all[i]), "main")...) }, order: func(a, b int) int {
+			return cmp.Compare(all[a].Stored, all[b].Stored)
+		}},
+		{title: "Wystawiona", cell: func(i int) gtk.Widgetter { return text(day(all[i].IssueDate), dim(all[i])...) }, order: func(a, b int) int {
+			return cmp.Or(cmp.Compare(all[a].IssueDate, all[b].IssueDate), cmp.Compare(all[a].Stored, all[b].Stored))
+		}},
+		{title: "Termin", cell: func(i int) gtk.Widgetter { return text(day(all[i].Due), dim(all[i])...) }, order: func(a, b int) int {
+			return cmp.Compare(due(all[a]), due(all[b]))
+		}},
+		{title: "Brutto", cell: func(i int) gtk.Widgetter {
+			return number(money(all[i].Gross)+" "+all[i].Currency, append(dim(all[i]), "main")...)
+		}, order: func(a, b int) int {
+			return cmp.Or(cmp.Compare(all[a].Currency, all[b].Currency), cmp.Compare(all[a].Gross, all[b].Gross))
+		}},
+		{title: "Zapłata", cell: func(i int) gtk.Widgetter {
+			text, color := dueBadge(all[i], w.Office.Now())
+			l := gtk.NewLabel(text)
+			l.SetHAlign(gtk.AlignStart)
+			l.SetVAlign(gtk.AlignCenter)
+			l.SetVisible(text != "")
+			l.SetCSSClasses(append([]string{"badge"}, strings.Fields(color)...))
+			return l
+		}, order: func(a, b int) int { return cmp.Compare(due(all[a]), due(all[b])) }},
+		{cell: func(i int) gtk.Widgetter {
+			r := all[i]
+			if r.Paid == "invoice" { // one that says it is paid stays so
+				return buttons()
+			}
+			if r.Paid != "" {
+				return buttons(iconButton("edit-undo-symbolic", "Oznacz jako niezapłaconą", func() { w.markPaid(c, r, false) }))
+			}
+			return buttons(iconButton("object-select-symbolic", "Oznacz jako zapłaconą", func() { w.markPaid(c, r, true) }))
+		}},
+	}, func(i int) { w.showReceived(c, all[i]) })
+	t.match = func(i int, s string) bool {
+		r := all[i]
+		return strings.Contains(strings.ToLower(r.Number+" "+r.Seller.Name+" "+r.Seller.NIP+" "+r.KSeFNumber), s)
+	}
 	summary := func() string {
 		text := receivedSummary(all, w.Office.Now())
 		if due := toPay(all, w.Office.Now()); due != "" {
@@ -122,12 +115,14 @@ func (w *Window) received() gtk.Widgetter {
 	}
 	line := topLabel(summary())
 	w.paidShown = func(r *office.Got) { // in place, so that the page stays where it is
-		if show := shown[r.KSeFNumber]; show != nil {
-			show()
+		for i := range all {
+			if all[i] == r {
+				t.redraw(i)
+			}
 		}
 		line.SetText(summary())
 	}
-	return column(wide, topWith(line, "", nil, fetch), s, list)
+	return t.page(topWith(line, "", nil, fetch), "Sprzedawca, numer, NIP", 0, "Nic tu nie ma")
 }
 
 // receivedSummary tells about this month's received invoices.
@@ -277,15 +272,15 @@ func (w *Window) showReceived(c *invoice.Company, r *office.Got) {
 		who := group("Sprzedawca")
 		who.Add(row(firstOf(inv.Seller.Name, r.Seller.Name), strings.Join(nonEmpty("NIP "+r.Seller.NIP, inv.Seller.Address1, inv.Seller.Address2), ", ")))
 
-		what := group("Faktura")
-		what.Add(row("Numer", r.Number))
-		what.Add(row("Numer KSeF", r.KSeFNumber))
+		what := group("")
+		what.Add(property("Numer", r.Number))
+		what.Add(property("Numer KSeF", r.KSeFNumber))
 		dates := "wystawiona " + day(r.IssueDate)
 		if inv.Fa.Sold != "" && inv.Fa.Sold != r.IssueDate {
 			dates += ", sprzedaż " + day(inv.Fa.Sold)
 		}
-		what.Add(row("Daty", dates))
-		what.Add(row("Kwoty", fmt.Sprintf("netto %s, VAT %s PLN, brutto %s %s", money(r.Net), money(r.VAT), money(r.Gross), currency)))
+		what.Add(property("Daty", dates))
+		what.Add(property("Kwoty", fmt.Sprintf("netto %s, VAT %s PLN, brutto %s %s", money(r.Net), money(r.VAT), money(r.Gross), currency)))
 
 		lines := group("Pozycje")
 		for _, l := range inv.Fa.Lines {
@@ -314,13 +309,13 @@ func (w *Window) showReceived(c *invoice.Company, r *office.Got) {
 			pay.Add(toggle("Zapłacona", "Oznaczona w Fakturozaurze", r.Paid != "", func(on bool) { w.markPaid(c, r, on) }))
 		}
 		if len(inv.Fa.Payment.Due) > 0 {
-			pay.Add(row("Termin", day(inv.Fa.Payment.Due[0])))
+			pay.Add(property("Termin", day(inv.Fa.Payment.Due[0])))
 		}
 		if inv.Fa.Payment.Paid == "1" {
 			pay.Add(row("Zapłacono", ""))
 		}
 		for _, a := range inv.Fa.Payment.Accounts {
-			ar := row("Rachunek", spaced(a.Number)+strings.TrimSuffix(" · "+a.Bank, " · "))
+			ar := property("Rachunek", spaced(a.Number)+strings.TrimSuffix(" · "+a.Bank, " · "))
 			number := a.Number
 			copyButton := iconButton("edit-copy-symbolic", "Kopiuj numer rachunku", func() {
 				w.Clipboard().SetText(number)

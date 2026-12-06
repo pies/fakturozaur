@@ -57,17 +57,14 @@ func (w *Window) show(inv *invoice.Invoice) {
 	}
 
 	t := inv.Totals()
-	g := group("Faktura")
+	g := group("")
 	if old != nil {
 		g.SetTitle(html.EscapeString(old.Kind))
 		g.SetDescription("Wystawiona w inFakcie")
 	}
 	info := func(name, value string) {
 		if value != "" {
-			r := row(name, value)
-			r.AddCSSClass("property")
-			r.SetSubtitleSelectable(true)
-			g.Add(r)
+			g.Add(property(name, value))
 		}
 	}
 	info("Nabywca", inv.Buyer.Name+"\n"+clientInfo(&inv.Buyer))

@@ -46,6 +46,14 @@ func row(title, subtitle string) *adw.ActionRow {
 	return r
 }
 
+// property is a row with a value under a small name: the value is what matters.
+func property(name, value string) *adw.ActionRow {
+	r := row(name, value)
+	r.AddCSSClass("property")
+	r.SetSubtitleSelectable(true)
+	return r
+}
+
 // link is a row to click.
 func link(title, subtitle string, f func()) *adw.ActionRow {
 	r := row(title, subtitle)
@@ -397,15 +405,20 @@ box.chart { padding: 14px 16px 10px 12px; }
 box.key-now { min-width: 12px; min-height: 12px; border-radius: 3px; background: var(--accent-bg-color); }
 box.key-before { min-width: 8px; min-height: 8px; border-radius: 99px; background: alpha(currentColor, 0.6); margin: 0 2px; }
 popover.chart-tip > contents { padding: 10px 12px; }
-label.ksef { font-size: 0.8em; font-weight: bold; padding: 1px 8px; border-radius: 99px; color: alpha(currentColor, 0.55); background: alpha(currentColor, 0.1); }
-label.ksef.connected { color: @success_color; background: alpha(@success_color, 0.15); }
-label.ksef.connected.test { color: @warning_color; background: alpha(@warning_color, 0.15); }
+image.ksef { color: alpha(currentColor, 0.4); }
+image.ksef.connected { color: @success_color; }
+image.ksef.connected.test { color: @warning_color; }
 label.badge { font-size: 0.8em; font-weight: bold; padding: 1px 8px; border-radius: 99px; color: alpha(currentColor, 0.6); background: alpha(currentColor, 0.1); }
 label.badge.red { color: @error_color; background: alpha(@error_color, 0.15); }
 label.badge.orange { color: #e66100; background: alpha(#e66100, 0.15); }
 label.badge.yellow { color: #b88a00; background: alpha(#e5a50a, 0.2); }
-row.paid { opacity: 0.55; }
-label.ksef.refused { color: @error_color; background: alpha(@error_color, 0.15); }
+.paid { opacity: 0.55; }
+columnview.table { background: none; }
+columnview.table > listview > row > cell { padding: 8px 10px; }
+columnview.table > header > button { padding: 6px 10px; }
+columnview.table label.main, list.big > row label.title { font-size: 1.1em; }
+image.ksef.refused { color: @error_color; }
+box.tabs > button { padding: 4px 14px; }
 popover.dates > contents { padding: 12px; }
 popover.dates calendar { border: none; background: none; }
 popover.dates calendar > grid > label.day-number.other-month { color: transparent; }

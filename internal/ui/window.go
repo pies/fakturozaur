@@ -31,7 +31,8 @@ type Window struct {
 	nav         *adw.NavigationView
 	stack       *adw.ViewStack
 	banner      *adw.Banner
-	search      string
+	searches    map[string]string // what each list is searched for
+	sorts       map[string]sorted // and how it is sorted
 	lists       map[string]*adw.Bin
 	dialogs     []*adw.Dialog
 	last        *adw.Toast
@@ -52,7 +53,7 @@ type Window struct {
 
 // New makes the window.
 func New(app *adw.Application, o *office.Office) *Window {
-	w := &Window{ApplicationWindow: adw.NewApplicationWindow(&app.Application), Office: o, lists: map[string]*adw.Bin{}, unfolded: map[string]bool{}}
+	w := &Window{ApplicationWindow: adw.NewApplicationWindow(&app.Application), Office: o, lists: map[string]*adw.Bin{}, unfolded: map[string]bool{}, searches: map[string]string{}, sorts: map[string]sorted{}}
 	w.SetTitle("Fakturozaur")
 	w.SetIconName("local.pies.Faktury")
 	w.SetDefaultSize(1200, 800)
@@ -66,7 +67,7 @@ func New(app *adw.Application, o *office.Office) *Window {
 	for _, p := range [][3]string{{"companies", "Firmy", "user-home-symbolic"},
 		{"invoices", "Faktury", "x-office-document-symbolic"}, {"received", "Otrzymane", "mail-inbox-symbolic"}, {"clients", "Klienci", "system-users-symbolic"},
 		{"products", "Produkty", "view-list-symbolic"},
-		{"templates", "Szablony", "view-refresh-symbolic"}, {"stats", "Statystyki", chartIcon()}} {
+		{"templates", "Szablony", "view-refresh-symbolic"}, {"stats", "Statystyki", icon("chart", "x-office-spreadsheet-symbolic")}} {
 		w.lists[p[0]] = adw.NewBin()
 		page := w.stack.AddTitledWithIcon(w.lists[p[0]], p[0], p[1], p[2])
 		if p[0] == "companies" {
@@ -75,9 +76,7 @@ func New(app *adw.Application, o *office.Office) *Window {
 	}
 	w.stack.SetVisibleChildName("invoices")
 	w.stack.NotifyProperty("visible-child-name", w.refresh)
-	tabs := adw.NewViewSwitcher()
-	tabs.SetStack(w.stack)
-	tabs.SetPolicy(adw.ViewSwitcherPolicyWide)
+	tabs := w.switcher()
 	head := adw.NewHeaderBar()
 	head.SetTitleWidget(tabs)
 	head.PackStart(iconButton("emblem-system-symbolic", "Ustawienia", w.settings))
@@ -210,7 +209,7 @@ func (w *Window) reload() {
 	}
 	w.companyTab.SetTitle("Firmy")
 	if w.company != nil {
-		w.companyTab.SetTitle(cut(w.company.ShortName(), 20))
+		w.companyTab.SetTitle(cut(w.company.ShortName(), 30))
 	}
 	w.refresh()
 }
@@ -374,10 +373,10 @@ func (w *Window) refresh() {
 		w.banner.SetButtonLabel("")
 		w.banner.SetRevealed(true)
 	}
-	if old, ok := bin.Child().(*gtk.ScrolledWindow); ok { // stay at the same place
+	if old := scrollerIn(bin.Child()); old != nil { // stay at the same place
 		at := old.VAdjustment().Value()
 		defer func() {
-			if now, ok := bin.Child().(*gtk.ScrolledWindow); ok && at > 0 {
+			if now := scrollerIn(bin.Child()); now != nil && at > 0 {
 				glib.TimeoutAdd(50, func() { now.VAdjustment().SetValue(at) })
 			}
 		}()
@@ -398,6 +397,66 @@ func (w *Window) refresh() {
 	case "companies":
 		bin.SetChild(w.companyList())
 	}
+}
+
+// switcher is the row of tabs. Libadwaita's makes them all as wide as the widest, so a long
+// company name would spread all of them. Here the company's tab is as wide as its name, and the
+// others as wide as the widest of them.
+func (w *Window) switcher() *gtk.Box {
+	box := gtk.NewBox(gtk.OrientationHorizontal, 4)
+	box.AddCSSClass("tabs")
+	same := gtk.NewSizeGroup(gtk.SizeGroupHorizontal)
+	var all []*gtk.ToggleButton
+	pages := w.stack.Pages()
+	for i := uint(0); i < pages.NItems(); i++ {
+		page := pages.Item(i).Cast().(*adw.ViewStackPage)
+		content := adw.NewButtonContent()
+		content.SetIconName(page.IconName())
+		content.SetLabel(page.Title())
+		page.NotifyProperty("title", func() { content.SetLabel(page.Title()) })
+		b := gtk.NewToggleButton()
+		b.SetChild(content)
+		b.AddCSSClass("flat")
+		if len(all) > 0 {
+			b.SetGroup(all[0])
+		}
+		name := page.Name()
+		b.SetActive(w.stack.VisibleChildName() == name)
+		b.ConnectToggled(func() {
+			if b.Active() {
+				w.stack.SetVisibleChildName(name)
+			}
+		})
+		if name != "companies" {
+			same.AddWidget(b)
+		}
+		all = append(all, b)
+		box.Append(b)
+	}
+	w.stack.NotifyProperty("visible-child-name", func() {
+		for i, b := range all {
+			if page := pages.Item(uint(i)).Cast().(*adw.ViewStackPage); page.Name() == w.stack.VisibleChildName() && !b.Active() {
+				b.SetActive(true)
+			}
+		}
+	})
+	return box
+}
+
+// scrollerIn finds the first scrolled window in a page.
+func scrollerIn(x gtk.Widgetter) *gtk.ScrolledWindow {
+	if x == nil {
+		return nil
+	}
+	if s, ok := x.(*gtk.ScrolledWindow); ok {
+		return s
+	}
+	for c := gtk.BaseWidget(x).FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
+		if s := scrollerIn(c); s != nil {
+			return s
+		}
+	}
+	return nil
 }
 
 func empty(icon, title, text string, buttons ...gtk.Widgetter) gtk.Widgetter {
@@ -450,14 +509,14 @@ func boxed(rows ...gtk.Widgetter) *gtk.ListBox {
 
 // archiveButton moves a thing to the archive below its list.
 func (w *Window) archiveButton(kind string, id int64, name string) *gtk.Button {
-	return iconButton("package-x-generic-symbolic", "Archiwizuj", func() {
+	return iconButton(icon("archive", "package-x-generic-symbolic"), "Przenieś do archiwum", func() {
 		w.fail("Nie udało się zarchiwizować", w.do("Zarchiwizowano: "+name, func() error { return w.Office.Hide(kind, id, true) }))
 		w.reload()
 	})
 }
 
 func (w *Window) restoreButton(kind string, id int64, name string) *gtk.Button {
-	return button("Przywróć", func() {
+	return iconButton(icon("unarchive", "edit-undo-symbolic"), "Przywróć z archiwum", func() {
 		w.fail("Nie udało się przywrócić", w.do("Przywrócono: "+name, func() error { return w.Office.Restore(kind, id) }))
 		w.reload()
 	})
@@ -537,73 +596,37 @@ func title(inv *invoice.Invoice) string {
 	return "Szkic"
 }
 
-func statusLabel(inv *invoice.Invoice) *gtk.Label {
-	text, class := "W KSeF", "success"
+// statusText is an invoice's state in a few words, and the style of the label that shows it.
+func statusText(inv *invoice.Invoice) (string, string) {
 	switch {
 	case inv.Status == invoice.Imported && inv.Delivery.KSeFNumber == "":
-		text = ""
+		return "", ""
 	case inv.Status == invoice.Sending:
-		text, class = "Sprawdź wysyłkę", "warning"
+		return "Sprawdź wysyłkę", "warning"
 	case inv.Status == invoice.Draft && inv.Delivery.Error != "":
-		text, class = "Niewysłana", "error"
+		return "Niewysłana", "error"
 	case inv.Status == invoice.Draft:
-		text, class = "Szkic", "dim-label"
+		return "Szkic", "dim-label"
 	}
-	l := gtk.NewLabel(text)
-	l.AddCSSClass(class)
-	l.AddCSSClass("caption")
-	l.SetSizeRequest(100, -1)
-	l.SetXAlign(1)
-	return l
+	return "W KSeF", "success"
 }
 
-func (w *Window) invoices() gtk.Widgetter {
-	all, err := w.Office.Invoices(w.company.ID)
-	if w.fail("Nie udało się odczytać faktur", err) {
-		return adw.NewBin()
+// statusLabel shows an invoice's state; one in KSeF has the KSeF icon.
+func statusLabel(inv *invoice.Invoice) gtk.Widgetter {
+	t, class := statusText(inv)
+	if t == "W KSeF" {
+		i := gtk.NewImageFromIconName(icon("ksef", "emblem-ok-symbolic"))
+		i.SetHAlign(gtk.AlignStart)
+		i.AddCSSClass("ksef")
+		i.AddCSSClass("connected")
+		i.SetTooltipText("W KSeF: " + inv.Delivery.KSeFNumber)
+		return i
 	}
-	if len(all) == 0 {
-		return empty("x-office-document-symbolic", "Nie ma jeszcze faktur", "", button("Nowa faktura", func() { w.edit(w.blank(), nil) }, "pill", "suggested-action"))
+	l := text(t)
+	if class != "" {
+		l.AddCSSClass(class)
 	}
-	list := w.shelf(store.Invoices)
-	fill := func() {
-		list.clear()
-		for _, inv := range all {
-			text := strings.ToLower(title(inv) + " " + inv.Buyer.Name + " " + inv.Buyer.TaxID + " " + inv.Delivery.KSeFNumber)
-			if !strings.Contains(text, strings.ToLower(w.search)) {
-				continue
-			}
-			buyer := inv.Buyer.Name
-			if buyer == "" {
-				buyer = "bez nabywcy"
-			}
-			if inv.IssueDate != "" {
-				buyer += " · " + day(inv.IssueDate)
-			}
-			list.add(inv.ID, title(inv), inv.Hidden, func(move *gtk.Button) gtk.Widgetter {
-				r := row(title(inv), buyer)
-				sum := gtk.NewLabel(inv.Totals().Gross.Polish() + " " + inv.Currency)
-				sum.AddCSSClass("numeric")
-				r.AddSuffix(sum)
-				r.AddSuffix(statusLabel(inv))
-				r.AddSuffix(move)
-				r.SetActivatable(true)
-				r.ConnectActivated(func() { w.open(inv.ID) })
-				return r
-			})
-		}
-		if w.search != "" {
-			list.done("Nic nie pasuje do wyszukiwania")
-		} else {
-			list.done("Wszystkie faktury są w archiwum")
-		}
-	}
-	s := gtk.NewSearchEntry()
-	s.SetPlaceholderText("Numer, nabywca, NIP")
-	s.SetText(w.search)
-	s.ConnectSearchChanged(func() { w.search = strings.TrimSpace(s.Text()); fill() })
-	fill()
-	return column(wide, top(invoiceSummary(all, w.Office.Now()), "Nowa faktura", w.createHere), s, list.box)
+	return l
 }
 
 // invoiceSummary tells about this month's invoices and the drafts.
@@ -692,84 +715,33 @@ func clientInfo(c *invoice.Client) string {
 	return strings.Join(parts, ", ")
 }
 
-func (w *Window) clients() gtk.Widgetter {
-	all, err := w.Office.Clients()
-	if w.fail("Nie udało się odczytać klientów", err) {
-		return adw.NewBin()
-	}
-	if len(all) == 0 {
-		return empty("system-users-symbolic", "Nie ma jeszcze klientów", "Klientów widzą wszystkie Twoje firmy.", button("Nowy klient", w.createHere, "pill", "suggested-action"))
-	}
-	products, err := w.Office.Products()
-	if w.fail("Nie udało się odczytać produktów", err) {
-		return adw.NewBin()
-	}
-	list := w.shelf(store.Clients)
-	shown, withOwn := 0, 0
-	for _, c := range all {
-		own := 0 // products for this client, not for everybody
-		for _, p := range products {
-			if !p.Hidden && slices.Contains(p.Clients, c.ID) {
-				own++
-			}
-		}
-		if !c.Hidden {
-			shown++
-			if own > 0 {
-				withOwn++
-			}
-		}
-		list.add(c.ID, c.Name, c.Hidden, func(move *gtk.Button) gtk.Widgetter {
-			r := link(c.Name, clientInfo(c), func() { w.editClient(c, nil) })
-			if own > 0 {
-				r.AddSuffix(tag(productCount(own)))
-			}
-			r.AddSuffix(iconButton("user-trash-symbolic", "Usuń", func() {
-				w.fail("Nie udało się usunąć klienta", w.do("Usunięto klienta "+c.Name, func() error { return w.Office.DeleteClient(c.ID) }))
-				w.refresh()
-			}))
-			r.AddSuffix(move)
-			return r
-		})
-	}
-	list.done("Wszyscy klienci są w archiwum")
-	text := plural(shown, "klient", "klienci", "klientów")
-	if withOwn > 0 {
-		text += fmt.Sprintf(", %d z własnymi produktami", withOwn)
-	}
-	text += ". Widzą ich wszystkie Twoje firmy."
-	return column(wide, top(text, "Nowy klient", w.createHere), list.box)
-}
-
 // productCount is "1 produkt", "3 produkty" or "5 produktów".
 func productCount(n int) string {
 	return plural(n, "produkt", "produkty", "produktów")
 }
 
 // ksefBadge shows the state of a company's access to KSeF: green if it works (orange for the
-// test KSeF), red if KSeF
-// refused the last login, grey if there is none.
-func (w *Window) ksefBadge(c *invoice.Company) *gtk.Label {
+// test KSeF), red if KSeF refused the last login, grey if there is none.
+func (w *Window) ksefBadge(c *invoice.Company) *gtk.Image {
 	state, why := w.Office.KSeFState(c)
-	l := gtk.NewLabel("KSeF")
-	if c.Env == invoice.Test {
-		l.SetText("Testowy KSeF")
-	}
+	l := gtk.NewImageFromIconName(icon("ksef", "network-server-symbolic"))
 	l.SetVAlign(gtk.AlignCenter)
 	l.AddCSSClass("ksef")
+	where := "KSeF"
+	if c.Env == invoice.Test {
+		where = "testowego KSeF"
+		l.AddCSSClass("test")
+	}
 	switch state {
 	case office.Connected:
 		l.AddCSSClass("connected")
-		l.SetTooltipText("Dostęp do KSeF działa")
-		if c.Env == invoice.Test {
-			l.AddCSSClass("test")
-			l.SetTooltipText("Dostęp do testowego KSeF działa")
-		}
+		l.SetTooltipText("Dostęp do " + where + " działa")
 	case office.Refused:
+		l.SetFromIconName(icon("ksef-refused", "network-error-symbolic"))
 		l.AddCSSClass("refused")
-		l.SetTooltipText("KSeF nie przyjął logowania: " + why)
+		l.SetTooltipText(where + " nie przyjął logowania: " + why)
 	default:
-		l.SetTooltipText("Firma nie ma jeszcze dostępu do KSeF")
+		l.SetTooltipText("Firma nie ma jeszcze dostępu do " + where)
 	}
 	return l
 }
@@ -787,102 +759,6 @@ func tag(text string) *gtk.Label {
 
 func productInfo(p *invoice.Product) string {
 	return invoice.PolishNumber(p.Price) + " netto / " + p.Unit + ", VAT " + invoice.FindRate(p.Rate).Label
-}
-
-func (w *Window) products() gtk.Widgetter {
-	all, err := w.Office.Products()
-	if w.fail("Nie udało się odczytać produktów", err) {
-		return adw.NewBin()
-	}
-	if len(all) == 0 {
-		return empty("view-list-symbolic", "Nie ma jeszcze produktów", "Produkty i usługi z tej listy wstawisz do faktury jednym kliknięciem. Widzą je wszystkie Twoje firmy.",
-			button("Nowy produkt", w.createHere, "pill", "suggested-action"))
-	}
-	clients, err := w.Office.Clients()
-	if w.fail("Nie udało się odczytać klientów", err) {
-		return adw.NewBin()
-	}
-	list := w.shelf(store.Products)
-	shown, forSome := 0, 0
-	for _, p := range all {
-		if !p.Hidden {
-			shown++
-			if len(p.Clients) > 0 {
-				forSome++
-			}
-		}
-		list.add(p.ID, p.Name, p.Hidden, func(move *gtk.Button) gtk.Widgetter {
-			r := link(p.Name, productInfo(p), func() { w.editProduct(p, nil) })
-			if len(p.Clients) > 0 {
-				r.AddSuffix(tag(clientNames(p, clients)))
-			}
-			r.AddSuffix(iconButton("user-trash-symbolic", "Usuń", func() {
-				w.fail("Nie udało się usunąć produktu", w.do("Usunięto produkt "+p.Name, func() error { return w.Office.DeleteProduct(p.ID) }))
-				w.refresh()
-			}))
-			r.AddSuffix(move)
-			return r
-		})
-	}
-	list.done("Wszystkie produkty są w archiwum")
-	text := plural(shown, "produkt", "produkty", "produktów")
-	if forSome > 0 {
-		text += fmt.Sprintf(", %d tylko dla wybranych klientów", forSome)
-	}
-	text += ". Cenę z produktu możesz zmienić na fakturze."
-	return column(wide, top(text, "Nowy produkt", w.createHere), list.box)
-}
-
-func (w *Window) templates() gtk.Widgetter {
-	all, err := w.Office.Templates(w.company.ID)
-	if w.fail("Nie udało się odczytać szablonów", err) {
-		return adw.NewBin()
-	}
-	if len(all) == 0 {
-		return empty("view-refresh-symbolic", "Nie ma jeszcze szablonów", "Szablon tworzy gotowy szkic faktury: na żądanie albo co miesiąc. Możesz go też zrobić z istniejącej faktury.",
-			button("Nowy szablon", w.createHere, "pill", "suggested-action"))
-	}
-	list := w.shelf(store.Templates)
-	monthly, onDemand := 0, 0
-	for _, t := range all {
-		switch {
-		case t.Hidden:
-		case t.Day > 0:
-			monthly++
-		default:
-			onDemand++
-		}
-		when := "na żądanie"
-		if t.Day > 0 {
-			when = fmt.Sprintf("co miesiąc, %d. dnia", t.Day)
-		}
-		list.add(t.ID, t.Name, t.Hidden, func(move *gtk.Button) gtk.Widgetter {
-			r := link(t.Name, strings.TrimPrefix(t.Invoice.Buyer.Name+" · "+when, " · "), func() { w.edit(nil, t) })
-			if !t.Hidden {
-				r.AddSuffix(button("Utwórz fakturę", func() {
-					inv := t.Make(w.Office.Now())
-					if !w.fail("Nie udało się utworzyć szkicu", w.Office.Record("Utworzono szkic z szablonu "+t.Name, func() error { return w.Office.SaveDraft(inv) })) {
-						w.open(inv.ID)
-					}
-				}))
-			}
-			r.AddSuffix(move)
-			return r
-		})
-	}
-	list.done("Wszystkie szablony są w archiwum")
-	var parts []string
-	if monthly > 0 {
-		parts = append(parts, fmt.Sprintf("%d co miesiąc", monthly))
-	}
-	if onDemand > 0 {
-		parts = append(parts, fmt.Sprintf("%d na żądanie", onDemand))
-	}
-	text := "Szablony: " + strings.Join(parts, ", ") + ". Szablon tworzy szkic, nigdy nie wysyła faktury sam."
-	if parts == nil {
-		text = "Szablon tworzy szkic, nigdy nie wysyła faktury sam."
-	}
-	return column(wide, top(text, "Nowy szablon", w.createHere), list.box)
 }
 
 func (w *Window) companyList() gtk.Widgetter {
@@ -924,6 +800,7 @@ func (w *Window) companyList() gtk.Widgetter {
 		})
 	}
 	list.done("Wszystkie firmy są w archiwum")
+	list.active.AddCSSClass("big")
 	text := "Faktury, szablony i dostęp do KSeF ma każda firma osobno. Klientów i produkty widzą wszystkie."
 	if len(w.companies) > 1 {
 		text = "Kliknij firmę, żeby wystawiać faktury jako ona. Faktury, szablony i dostęp do KSeF ma każda osobno, klientów i produkty wspólne."
