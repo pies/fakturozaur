@@ -82,6 +82,11 @@ func (p *page) room(h float64) bool {
 
 // Render draws an invoice. A draft becomes a preview that says it is no invoice.
 func Render(inv *invoice.Invoice, c *invoice.Company) ([]byte, error) {
+	if inv.IssueDate == "" { // a preview: the date it gets if it is sent today
+		today := *inv
+		today.IssueDate = time.Now().Format(time.DateOnly)
+		inv = &today
+	}
 	p := &page{Fpdf: fpdf.New("P", "mm", "A4", ""), language: inv.Language}
 	p.AddUTF8FontFromBytes("sans", "", regular)
 	p.AddUTF8FontFromBytes("sans", "B", bold)
@@ -156,29 +161,43 @@ func (p *page) header(inv *invoice.Invoice, title string) {
 		p.MultiCell(105, 7, inv.Number, "", "L", false)
 	}
 	end := p.GetY()
-	issue := p.t("w dniu wysyłki", "when sent")
-	if inv.IssueDate != "" {
-		issue = p.date(inv.IssueDate)
-	}
-	rows := [][2]string{{p.t("Data wystawienia", "Issue date"), issue}}
+	rows := [][2]string{{p.t("Data wystawienia", "Issue date"), p.date(inv.IssueDate)}}
 	if inv.SaleDate != "" && inv.SaleDate != inv.IssueDate {
 		rows = append(rows, [2]string{p.t("Data sprzedaży", "Sale date"), p.date(inv.SaleDate)})
 	}
 	p.SetY(y + 1)
-	p.pairs(125, 45, rows)
+	p.pairs(rows)
 	p.SetY(max(end, p.GetY()) + 6)
 }
 
-// pairs writes names and values, the values aligned right.
-func (p *page) pairs(x, name float64, rows [][2]string) {
+// pairs writes names and values at the right of the header, the values aligned right. The
+// names get as much room as the longest needs; a value too long for the rest goes under its name.
+func (p *page) pairs(rows [][2]string) {
+	const gap = 4.0
+	names, values := 0.0, 0.0
+	for _, r := range rows {
+		p.font(8.5, false)
+		names = max(names, p.GetStringWidth(r[0])+2)
+		p.font(8.5, true)
+		values = max(values, p.GetStringWidth(r[1])+2)
+	}
+	x := max(right-names-gap-values, left+110) // the title has the left 105 mm
 	for _, r := range rows {
 		p.SetX(x)
 		p.font(8.5, false)
 		p.gray(100)
-		p.CellFormat(name, 5, r[0], "", 0, "L", false, 0, "")
+		p.font(8.5, true)
+		under := p.GetStringWidth(r[1])+2 > right-x-names-gap
+		p.font(8.5, false)
+		if under {
+			p.CellFormat(right-x, 5, r[0], "", 1, "L", false, 0, "")
+			p.SetX(x)
+		} else {
+			p.CellFormat(names+gap, 5, r[0], "", 0, "L", false, 0, "")
+		}
 		p.gray(0)
 		p.font(8.5, true)
-		p.CellFormat(right-x-name, 5, r[1], "", 1, "R", false, 0, "")
+		p.CellFormat(right-p.GetX(), 5, r[1], "", 1, "R", false, 0, "")
 	}
 }
 

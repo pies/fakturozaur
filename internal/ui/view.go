@@ -175,6 +175,16 @@ func (w *Window) render(inv *invoice.Invoice) ([]byte, error) {
 
 // openPDF shows the PDF in the system's viewer.
 func (w *Window) openPDF(inv *invoice.Invoice) {
+	name := "Podgląd"
+	if inv.Status == invoice.Draft && inv.Number == "" { // with the number it will get
+		if all, err := w.Office.DraftNumbers(inv.CompanyID, inv); err == nil && all[inv.ID] != "" {
+			planned := *inv
+			planned.Number = all[inv.ID]
+			inv = &planned
+		}
+	} else if inv.Number != "" {
+		name = strings.ReplaceAll(inv.Number, "/", "-")
+	}
 	b, err := w.render(inv)
 	if w.fail("Nie udało się zrobić PDF-a", err) {
 		return
@@ -182,10 +192,6 @@ func (w *Window) openPDF(inv *invoice.Invoice) {
 	dir, err := os.MkdirTemp("", "faktury-")
 	if w.fail("Nie udało się zrobić PDF-a", err) {
 		return
-	}
-	name := "Podgląd"
-	if inv.Number != "" {
-		name = strings.ReplaceAll(inv.Number, "/", "-")
 	}
 	file := filepath.Join(dir, name+".pdf")
 	if !w.fail("Nie udało się zrobić PDF-a", os.WriteFile(file, b, 0o600)) {

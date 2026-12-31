@@ -38,7 +38,13 @@ func TestRender(t *testing.T) {
 	vat.Buyer, vat.Lines[0].Rate, vat.RateNBP, vat.RateDate, vat.RateTable = pl, "23", "4.449", "2026-12-04", "236/A/NBP/2026"
 	abroad.Language, kor.Language = "pl+en", "en"
 	vat.Language = "en"
-	for name, i := range map[string]*invoice.Invoice{"home": home, "abroad": abroad, "kor": kor, "long": long, "vat": accept(vat, "FV/3/12/2026")} {
+	draft := abroad.Copy() // a preview: no number nor date yet
+	draft.Language, draft.SaleDate, draft.Seller = "pl+en", "2026-11-30", *c
+	draft.Lines[0].PKWiU = "62.01.11"
+	usd := abroad.Copy()
+	usd.Currency, usd.Lines[0].Rate, usd.RateNBP, usd.RateDate, usd.RateTable = "USD", "np I", "3.6512", "2026-12-04", "236/A/NBP/2026"
+	for name, i := range map[string]*invoice.Invoice{"home": home, "abroad": abroad, "kor": kor, "long": long, "vat": accept(vat, "FV/3/12/2026"),
+		"draft": draft, "usd": accept(usd, "FV/4/12/2026")} {
 		b, err := Render(i, c)
 		if err != nil || len(b) < 1000 {
 			t.Error(name, err)
