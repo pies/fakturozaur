@@ -413,6 +413,20 @@ func (p *page) sums(inv *invoice.Invoice) {
 		p.SetX(left)
 		p.CellFormat(width, 5, s, "", 1, "R", false, 0, "")
 	}
+	if inv.Corrected != nil { // what the amount was and is
+		p.Ln(1)
+		for _, r := range []struct {
+			label  string
+			amount invoice.Amount
+			strong bool
+		}{{p.t("Kwota przed korektą", "Amount before correction"), inv.Before().Gross, false},
+			{p.t("Kwota po korekcie", "Amount after correction"), inv.After().Gross, true}} {
+			p.SetX(x)
+			p.font(8.5, r.strong)
+			p.CellFormat(right-x-30, 5, r.label, "", 0, "R", false, 0, "")
+			p.CellFormat(30, 5, p.money(r.amount)+" "+inv.Currency, "", 1, "R", false, 0, "")
+		}
+	}
 	p.Ln(2)
 	label := p.t("Do zapłaty", "Amount due")
 	amount := t.Gross

@@ -36,7 +36,7 @@ func TestRender(t *testing.T) {
 	long.Notes = strings.Repeat("Długie uwagi do faktury. ", 60)
 	vat := abroad.Copy()
 	vat.Buyer, vat.Lines[0].Rate, vat.RateNBP, vat.RateDate, vat.RateTable = pl, "23", "4.449", "2026-12-04", "236/A/NBP/2026"
-	abroad.Language, kor.Language = "pl+en", "en"
+	abroad.Language, kor.Language = "pl+en", "pl+en"
 	vat.Language = "en"
 	draft := abroad.Copy() // a preview: no number nor date yet
 	draft.Language, draft.SaleDate, draft.Seller = "pl+en", "2026-11-30", *c

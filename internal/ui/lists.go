@@ -40,6 +40,9 @@ func (w *Window) invoices() gtk.Widgetter {
 	gross := make([]invoice.Amount, len(all))
 	for i, inv := range all {
 		gross[i] = inv.Totals().Gross
+		if inv.Corrected != nil { // a correction shows the amount after it
+			gross[i] = inv.After().Gross
+		}
 	}
 	// drafts have no date: they are the newest
 	newest := func(i int) string { return cmp.Or(all[i].IssueDate, "9999") }
@@ -61,7 +64,17 @@ func (w *Window) invoices() gtk.Widgetter {
 			return cmp.Compare(newest(a), newest(b))
 		}},
 		{title: "Brutto", cell: func(i int) gtk.Widgetter {
-			return number(gross[i].Polish()+" "+all[i].Currency, "main")
+			inv := all[i]
+			sum := number(gross[i].Polish()+" "+inv.Currency, "main")
+			if inv.Corrected == nil {
+				return sum
+			}
+			sum.SetTooltipText("Kwota po korekcie")
+			box := gtk.NewBox(gtk.OrientationVertical, 2)
+			box.SetVAlign(gtk.AlignCenter)
+			box.Append(sum)
+			box.Append(number("zmiana "+signed(inv.Totals().Gross)+" "+inv.Currency, "dim-label", "caption"))
+			return box
 		}, order: func(a, b int) int {
 			return cmp.Or(cmp.Compare(all[a].Currency, all[b].Currency), cmp.Compare(gross[a], gross[b]))
 		}},
@@ -282,4 +295,15 @@ func (w *Window) templates() gtk.Widgetter {
 		head = "Szablon tworzy szkic, nigdy nie wysyła faktury sam."
 	}
 	return t.page(top(head, "Nowy szablon", w.createHere), "", archived, "Nic tu nie ma")
+}
+
+// signed writes an amount with its sign: "+12,00", "−5,00", "0,00".
+func signed(a invoice.Amount) string {
+	switch {
+	case a > 0:
+		return "+" + a.Polish()
+	case a < 0:
+		return "−" + (-a).Polish()
+	}
+	return a.Polish()
 }

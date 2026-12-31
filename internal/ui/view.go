@@ -72,7 +72,8 @@ func (w *Window) show(inv *invoice.Invoice) {
 	if k := inv.Corrected; k != nil {
 		info("Koryguje", k.Number+" z "+day(k.IssueDate))
 		info("Przyczyna korekty", k.Reason)
-		info("Zmiana kwoty", t.Gross.Polish()+" "+inv.Currency)
+		info("Kwota po korekcie", inv.After().Gross.Polish()+" "+inv.Currency+" (przed korektą "+inv.Before().Gross.Polish()+")")
+		info("Zmiana kwoty", signed(t.Gross)+" "+inv.Currency)
 	} else {
 		info("Kwota", t.Gross.Polish()+" "+inv.Currency+" (netto "+t.Net.Polish()+", VAT "+t.VAT.Polish()+")")
 	}
