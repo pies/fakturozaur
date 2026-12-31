@@ -419,6 +419,7 @@ columnview.table > header > button { padding: 6px 10px; }
 columnview.table label.main, list.big > row label.title { font-size: 1.1em; }
 image.ksef.refused { color: @error_color; }
 box.tabs > button { padding: 4px 14px; }
+label.planned { font-style: italic; opacity: 0.6; }
 popover.dates > contents { padding: 12px; }
 popover.dates calendar { border: none; background: none; }
 popover.dates calendar > grid > label.day-number.other-month { color: transparent; }

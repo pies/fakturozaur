@@ -4,15 +4,16 @@ Aplikacja na Linuksa (GNOME) do wystawiania faktur i wysyłania ich do KSeF. Nap
 
 ![Fakturozaur: lista faktur, edytor, statystyki i firmy](docs/ekrany.png)
 
-- **Faktury**: z VAT w złotych, zwolnione z VAT, dla klientów zagranicznych i w innych walutach (VAT w złotych po kursie NBP) oraz korekty, także do faktur wystawionych poza KSeF.
+- **Faktury**: z VAT w złotych, zwolnione z VAT, dla klientów zagranicznych i w innych walutach (z kursem NBP z dnia przed wystawieniem, a VAT także w złotych) oraz korekty, także do faktur wystawionych poza KSeF.
 - **KSeF 2.0**: faktury FA(3) w sesji interaktywnej, logowanie certyfikatem KSeF albo tokenem. UPO zostaje zapisane.
+- **Uwagi na fakturze** trafiają do KSeF jako „Dodatkowe informacje”.
 - **PDF** z kodem QR, po polsku, po angielsku albo w obu językach.
 - **Szablony**, które tworzą szkic na żądanie albo co miesiąc. Nic nie wysyła się bez kliknięcia.
 - **Zapisywanie**: szkic, klient, produkt i firma zmieniają się dopiero po „Zapisz”. Wyjście z niezapisanymi zmianami pyta, co z nimi zrobić. W trakcie pisania aplikacja trzyma osobną kopię, więc po awarii albo przypadkowym zamknięciu formularz wraca z wpisanymi danymi.
 - **Cofanie** (Ctrl+Z) każdej zmiany oprócz wysłanej faktury, do zamknięcia aplikacji. W edytorze krok po kroku.
 - **Tabele**: faktury, faktury przychodzące, klienci, produkty i szablony są w tabelach, które sortuje się kliknięciem nagłówka kolumny. Aplikacja pamięta sortowanie do zamknięcia.
 - **Archiwum** na to, co ma zostać, ale nie jest już używane. Przycisk „Archiwum” nad tabelą pokazuje je zamiast aktywnych.
-- **Produkty**: pozycję faktury wybiera się z listy produktów, wpisując część nazwy. Brakujący produkt można dodać z tego samego miejsca. Jednostka i stawka VAT wynikają z produktu, cenę można zmienić na fakturze. Produkty mogą być dla wszystkich albo tylko dla wybranych klientów.
+- **Produkty**: pozycję faktury wybiera się z listy produktów, wpisując część nazwy. Brakujący produkt można dodać z tego samego miejsca. Jednostka i stawka VAT wynikają z produktu, cenę można zmienić na fakturze. Produkty mogą być dla wszystkich albo tylko dla wybranych klientów i mieć kod PKWiU, który trafia na fakturę.
 - **Rachunki bankowe**: firma może mieć kilka, także w jednej walucie. Faktura dostaje pierwszy rachunek w swojej walucie albo ten wybrany na niej.
 - **Statystyki**: sumy, najwięksi klienci i to, co się sprzedaje. Za 12 miesięcy, rok albo wszystkie lata, przewijane strzałkami, w dowolnej walucie. Każdy miesiąc jest pokazany na tle tych samych miesięcy z innych lat. Inne waluty są przeliczane po średnim kursie NBP z dnia wystawienia faktury (albo z ostatniego dnia przed nim, gdy tego dnia nie było tabeli). Z opcją *Po inflacji* kwoty są w cenach z ostatniego miesiąca wskaźnika cen konsumpcyjnych Eurostatu (HICP) dla kraju waluty; dla GBP i USD nie ma aktualnych danych. Kursy i ceny są zapisywane w bazie.
 - **Kilka firm** ze wspólnymi klientami i produktami. Firmę, która wystawia faktury, wybiera się kliknięciem na liście firm; aplikacja pamięta wybór. Kolejność firm zmienia się przeciąganiem. Pierwsza zakładka nazywa się jak wybrana firma: jej krótka nazwa albo nazwa bez formy prawnej.
@@ -65,7 +66,7 @@ Nieobsługiwane: tryby offline, faktury zaliczkowe i końcowe, procedury marży,
 ## Testy
 
     go test ./internal/...
-    KSEF_LIVE=1 go test ./internal/ksef -run Live -v   # wysyła wymyślone faktury do testowego KSeF
+    KSEF_LIVE=1 go test ./internal/ksef -run Live -v   # wysyła wymyślone faktury do testowego KSeF i pobiera je jako sprzedawca i nabywca
     PDF_OUT=/jakiś/folder go test ./internal/pdf       # zostawia PDF-y do obejrzenia
     NBP_LIVE=1 go test ./internal/nbp                  # pyta NBP o kursy
     PRICES_LIVE=1 go test ./internal/prices            # pyta Eurostat o ceny

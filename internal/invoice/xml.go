@@ -26,6 +26,38 @@ func clean(s string) string {
 }
 
 // put writes an element, unless its value is empty.
+// noteParts splits the notes into the parts that DodatkowyOpis takes: a line each, of up to 256
+// characters, broken between words where it can be.
+func noteParts(notes string) []string {
+	const most = 256
+	var parts []string
+	for _, line := range strings.Split(clean(notes), "\n") {
+		words := strings.Fields(line)
+		part := ""
+		for _, word := range words {
+			for len([]rune(word)) > most { // a very long word, cut
+				if part != "" {
+					parts, part = append(parts, part), ""
+				}
+				r := []rune(word)
+				parts, word = append(parts, string(r[:most])), string(r[most:])
+			}
+			switch {
+			case part == "":
+				part = word
+			case len([]rune(part))+1+len([]rune(word)) <= most:
+				part += " " + word
+			default:
+				parts, part = append(parts, part), word
+			}
+		}
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
 func (w *writer) put(name, value string) {
 	if value = clean(value); value == "" {
 		return
@@ -80,14 +112,13 @@ func (w *writer) line(n int, l Line, rateNBP string, before bool) int {
 	w.in("FaWiersz", func() {
 		w.put("NrWierszaFa", strconv.Itoa(n))
 		w.put("P_7", l.Name)
+		w.put("PKWiU", l.PKWiU)
 		w.put("P_8A", l.Unit)
 		w.put("P_8B", l.Quantity)
 		w.put("P_9A", l.Price)
 		w.put("P_11", l.Net().String())
 		w.put("P_12", l.Rate)
-		if FindRate(l.Rate).vat != "" {
-			w.put("KursWaluty", rateNBP)
-		}
+		w.put("KursWaluty", rateNBP) // empty: not put
 		if before {
 			w.put("StanPrzed", "1")
 		}
@@ -104,7 +135,7 @@ func (inv *Invoice) BuildXML(now time.Time) ([]byte, error) {
 		return nil, fmt.Errorf("brakuje kursu NBP dla %s", inv.Currency)
 	}
 	rateNBP := ""
-	if inv.NeedsRate() {
+	if inv.ShowsRate() {
 		rateNBP = inv.RateNBP
 	}
 	w := &writer{}
@@ -173,6 +204,12 @@ func (inv *Invoice) BuildXML(now time.Time) ([]byte, error) {
 				})
 			}
 		}
+		for _, part := range noteParts(inv.Notes) { // shown as "Dodatkowe informacje"
+			w.in("DodatkowyOpis", func() {
+				w.put("Klucz", "Uwagi")
+				w.put("Wartosc", part)
+			})
+		}
 		n := 1
 		if inv.LinesChanged() {
 			for _, l := range inv.Corrected.Lines {
@@ -198,9 +235,6 @@ func (inv *Invoice) BuildXML(now time.Time) ([]byte, error) {
 			}
 		})
 	})
-	if clean(inv.Notes) != "" {
-		w.in("Stopka", func() { w.in("Informacje", func() { w.put("StopkaFaktury", inv.Notes) }) })
-	}
 	w.WriteString("</Faktura>")
 	return []byte(w.String()), nil
 }

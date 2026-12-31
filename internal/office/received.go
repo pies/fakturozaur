@@ -146,6 +146,10 @@ func (o *Office) FetchReceivedXML(ctx context.Context, c *invoice.Company) (int,
 	n := 0
 	for _, k := range missing {
 		if _, err := o.ReceivedXML(ctx, c, k); err != nil {
+			var answer *ksef.Error
+			if errors.As(err, &answer) && !errors.Is(err, ksef.ErrLogin) {
+				continue // KSeF has it a moment after it took it: next time
+			}
 			return n, err
 		}
 		n++

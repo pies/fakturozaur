@@ -64,10 +64,10 @@ func has(t *testing.T, xml string, parts ...string) {
 
 func TestDomestic(t *testing.T) {
 	inv := draft(polish(), "PLN",
-		Line{"Usługa <A> & B", "1.5", "godz.", "99.99", "23"}, // 149.985 → 149.99
-		Line{"Książka", "3", "szt.", "10", "5"},
-		Line{"Posiłek", "2", "szt.", "12.345", "8"},
-		Line{"Zero", "1", "szt.", "5", "0 KR"})
+		Line{"Usługa <A> & B", "1.5", "godz.", "99.99", "23", ""}, // 149.985 → 149.99
+		Line{"Książka", "3", "szt.", "10", "5", ""},
+		Line{"Posiłek", "2", "szt.", "12.345", "8", ""},
+		Line{"Zero", "1", "szt.", "5", "0 KR", ""})
 	inv.SplitPayment, inv.Notes = true, "Dziękujemy\nza współpracę"
 	has(t, issue(t, inv, "FV/1/12/2026"), "<P_13_1>149.99</P_13_1><P_14_1>34.50</P_14_1>", "<P_13_2>24.69</P_13_2><P_14_2>1.98</P_14_2>",
 		"<P_13_3>30.00</P_13_3><P_14_3>1.50</P_14_3>", "<P_13_6_1>5.00</P_13_6_1>", "<P_15>247.66</P_15>", "<P_18A>1</P_18A>",
@@ -75,7 +75,7 @@ func TestDomestic(t *testing.T) {
 }
 
 func TestExempt(t *testing.T) {
-	inv := draft(polish(), "PLN", Line{"Usługa", "1", "szt.", "100", "zw"})
+	inv := draft(polish(), "PLN", Line{"Usługa", "1", "szt.", "100", "zw", ""})
 	if inv.Check("2026-12-05") == nil {
 		t.Error("exempt without a basis passed")
 	}
@@ -84,25 +84,32 @@ func TestExempt(t *testing.T) {
 }
 
 func TestForeign(t *testing.T) {
-	inv := draft(german(), "EUR", Line{"Service", "10", "h", "50", "np II"})
+	inv := draft(german(), "EUR", Line{"Service", "10", "h", "50", "np II", ""})
 	has(t, issue(t, inv, "FV/3/12/2026"), "<P_13_9>500.00</P_13_9>", "<P_18>1</P_18>", "<KodUE>DE</KodUE><NrVatUE>123456789</NrVatUE>", "<PrefiksPodatnika>PL")
 
 	us := Client{Name: "Corp", IDKind: IDOther, TaxID: "12-3456789", Country: "US", Address1: "Main St"}
-	inv = draft(us, "USD", Line{"Service", "1", "h", "50", "np I"})
+	inv = draft(us, "USD", Line{"Service", "1", "h", "50", "np I", ""})
 	inv.ReverseCharge = true
-	has(t, issue(t, inv, "FV/4/12/2026"), "<P_13_8>50.00</P_13_8>", "<P_18>1</P_18>")
+	xml := issue(t, inv, "FV/4/12/2026")
+	has(t, xml, "<P_13_8>50.00</P_13_8>", "<P_18>1</P_18>")
+	if strings.Contains(xml, "KursWaluty") {
+		t.Error("a rate that it has not got")
+	}
+	inv = draft(us, "USD", Line{"Service", "1", "h", "50", "np I", ""}) // the rate without VAT, as inFakt gives it
+	inv.RateNBP = "3.6512"
+	has(t, issue(t, inv, "FV/7/12/2026"), "<P_12>np I</P_12><KursWaluty>3.6512</KursWaluty>")
 
-	inv = draft(polish(), "EUR", Line{"Usługa", "1", "szt.", "100", "23"})
+	inv = draft(polish(), "EUR", Line{"Usługa", "1", "szt.", "100", "23", ""})
 	inv.RateNBP = "4.2537"
 	has(t, issue(t, inv, "FV/5/12/2026"), "<P_14_1>23.00</P_14_1><P_14_1W>97.84</P_14_1W>", "<KursWaluty>4.2537</KursWaluty>")
 
-	inv = draft(Client{Name: "Jan Kowalski", IDKind: IDNone, Country: "PL", Address1: "Wieś 1"}, "PLN", Line{"Usługa", "1", "szt.", "100", "23"})
+	inv = draft(Client{Name: "Jan Kowalski", IDKind: IDNone, Country: "PL", Address1: "Wieś 1"}, "PLN", Line{"Usługa", "1", "szt.", "100", "23", ""})
 	inv.PaymentForm = "1"
 	has(t, issue(t, inv, "FV/6/12/2026"), "<BrakID>1</BrakID>", "<FormaPlatnosci>1</FormaPlatnosci>")
 }
 
 func TestCorrections(t *testing.T) {
-	inv := draft(polish(), "PLN", Line{"A", "10", "szt.", "100", "23"}, Line{"B", "1", "szt.", "50", "8"})
+	inv := draft(polish(), "PLN", Line{"A", "10", "szt.", "100", "23", ""}, Line{"B", "1", "szt.", "50", "8", ""})
 	issue(t, inv, "FV/1/12/2026")
 
 	kor := inv.Correct()
@@ -143,7 +150,7 @@ func TestCorrections(t *testing.T) {
 	has(t, issue(t, old, "KOR/5/12/2026"), "<NrKSeFN>1</NrKSeFN></DaneFaKorygowanej>")
 
 	// In another currency, with the rate of the original.
-	eur := draft(polish(), "EUR", Line{"A", "1", "szt.", "100", "23"})
+	eur := draft(polish(), "EUR", Line{"A", "1", "szt.", "100", "23", ""})
 	eur.RateNBP = "4.25"
 	issue(t, eur, "FV/2/12/2026")
 	k := eur.Correct()
@@ -196,7 +203,7 @@ func TestChecks(t *testing.T) {
 }
 
 func TestTemplate(t *testing.T) {
-	tpl := Template{Day: 31, LastRun: "2026-10", Invoice: *draft(polish(), "PLN", Line{"Abonament {miesiąc} {rrrr}", "1", "szt.", "1", "23"})}
+	tpl := Template{Day: 31, LastRun: "2026-10", Invoice: *draft(polish(), "PLN", Line{"Abonament {miesiąc} {rrrr}", "1", "szt.", "1", "23", ""})}
 	if tpl.Due(now) || !tpl.Due(time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)) {
 		t.Error("due")
 	}
@@ -232,5 +239,33 @@ func TestAccountFor(t *testing.T) {
 	data, err := inv.BuildXML(now)
 	if err != nil || !strings.Contains(string(data), "<NrRB>PL27114020040000300201355387</NrRB>") || !strings.Contains(string(data), "Drugi") {
 		t.Errorf("%v %s", err, data)
+	}
+}
+
+func TestNotes(t *testing.T) {
+	long := strings.Repeat("słowo ", 60) // 360 characters
+	inv := draft(polish(), "PLN", Line{"Usługa", "1", "szt.", "100", "23", ""})
+	inv.Notes = "Pierwsza linia & <coś>\n\n" + long + "\n" + strings.Repeat("x", 300)
+	xml := issue(t, inv, "FV/1/12/2026")
+	has(t, xml, "<DodatkowyOpis><Klucz>Uwagi</Klucz><Wartosc>Pierwsza linia &amp; &lt;coś&gt;</Wartosc></DodatkowyOpis>")
+	if n := strings.Count(xml, "<DodatkowyOpis>"); n != 5 { // a line, the long one in two, the word in two
+		t.Errorf("%d parts in\n%s", n, xml)
+	}
+	if strings.Contains(xml, "Stopka") {
+		t.Error("the notes are in the footer")
+	}
+	for _, p := range noteParts(inv.Notes) {
+		if n := len([]rune(p)); n > 256 || n == 0 {
+			t.Errorf("a part of %d characters", n)
+		}
+	}
+}
+
+func TestPKWiU(t *testing.T) {
+	inv := draft(polish(), "PLN", Line{Name: "Programowanie", Quantity: "1", Unit: "szt.", Price: "100", Rate: "23", PKWiU: "62.01.11"})
+	has(t, issue(t, inv, "FV/1/12/2026"), "<P_7>Programowanie</P_7><PKWiU>62.01.11</PKWiU><P_8A>")
+	inv.Lines[0].PKWiU = strings.Repeat("1", 51)
+	if inv.Check("2026-12-05") == nil {
+		t.Error("a PKWiU over 50 characters passed")
 	}
 }

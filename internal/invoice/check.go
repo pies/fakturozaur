@@ -186,6 +186,7 @@ func (inv *Invoice) Check(today string) error {
 		n := i + 1
 		p.text(fmt.Sprintf("Pozycja %d, nazwa", n), l.Name, 512, true)
 		p.text(fmt.Sprintf("Pozycja %d, jednostka", n), l.Unit, 256, true)
+		p.text(fmt.Sprintf("Pozycja %d, PKWiU", n), l.PKWiU, 50, false)
 		_, err := ParseDecimal(l.Quantity, 6)
 		p.add(err != nil || rat(l.Quantity).Sign() < 0 || rat(l.Quantity).Sign() == 0 && inv.Corrected == nil,
 			"Pozycja %d: ilość musi być większa od zera", n)

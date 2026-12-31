@@ -36,6 +36,7 @@ func (w *Window) invoices() gtk.Widgetter {
 			archived++
 		}
 	}
+	planned, _ := w.Office.DraftNumbers(w.company.ID, nil) // the numbers drafts will get
 	gross := make([]invoice.Amount, len(all))
 	for i, inv := range all {
 		gross[i] = inv.Totals().Gross
@@ -43,7 +44,14 @@ func (w *Window) invoices() gtk.Widgetter {
 	// drafts have no date: they are the newest
 	newest := func(i int) string { return cmp.Or(all[i].IssueDate, "9999") }
 	t := w.newTable(store.Invoices, len(all), []col{
-		{title: "Numer", cell: func(i int) gtk.Widgetter { return text(title(all[i]), "main") }, order: func(a, b int) int {
+		{title: "Numer", cell: func(i int) gtk.Widgetter {
+			if n := planned[all[i].ID]; all[i].Status == invoice.Draft && n != "" {
+				l := text(n, "main", "planned")
+				l.SetTooltipText(title(all[i]) + ". Ten numer dostanie przy wysyłce, jeśli szkice pójdą od najstarszego.")
+				return l
+			}
+			return text(title(all[i]), "main")
+		}, order: func(a, b int) int {
 			return cmp.Or(cmp.Compare(newest(a), newest(b)), cmp.Compare(all[a].ID, all[b].ID))
 		}},
 		{title: "Nabywca", expand: true, cell: func(i int) gtk.Widgetter {
@@ -69,7 +77,7 @@ func (w *Window) invoices() gtk.Widgetter {
 	t.hidden = func(i int) bool { return all[i].Hidden }
 	t.match = func(i int, s string) bool {
 		inv := all[i]
-		return strings.Contains(strings.ToLower(title(inv)+" "+inv.Buyer.Name+" "+inv.Buyer.TaxID+" "+inv.Delivery.KSeFNumber), s)
+		return strings.Contains(strings.ToLower(title(inv)+" "+planned[inv.ID]+" "+inv.Buyer.Name+" "+inv.Buyer.TaxID+" "+inv.Delivery.KSeFNumber), s)
 	}
 	return t.page(top(invoiceSummary(all, w.Office.Now()), "Nowa faktura", w.createHere), "Numer, nabywca, NIP", archived, "Nic tu nie ma")
 }
@@ -187,6 +195,7 @@ func (w *Window) products() gtk.Widgetter {
 		{title: "VAT", cell: func(i int) gtk.Widgetter { return text(invoice.FindRate(all[i].Rate).Label) }, order: func(a, b int) int {
 			return cmp.Compare(invoice.FindRate(all[a].Rate).Label, invoice.FindRate(all[b].Rate).Label)
 		}},
+		{title: "PKWiU", cell: func(i int) gtk.Widgetter { return text(all[i].PKWiU) }, order: func(a, b int) int { return lastIfEmpty(all[a].PKWiU, all[b].PKWiU) }},
 		{title: "Dla klientów", expand: true, cell: func(i int) gtk.Widgetter {
 			if len(all[i].Clients) == 0 {
 				return text("wszystkich", "dim-label")

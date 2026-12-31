@@ -2,6 +2,7 @@
 package office
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -245,6 +246,40 @@ func (o *Office) SuggestNumber(inv *invoice.Invoice) (string, error) {
 	return invoice.NextNumber(c.Format(inv.Kind), o.Now(), used), nil
 }
 
+// DraftNumbers foretells the numbers of a company's drafts, if they were sent today, the oldest
+// first, after any that were sent. A new draft (ID 0), if given, comes last.
+func (o *Office) DraftNumbers(companyID int64, more *invoice.Invoice) (map[int64]string, error) {
+	c, err := o.Company(companyID)
+	if err != nil {
+		return nil, err
+	}
+	all, err := o.Invoices(c.ID)
+	if err != nil {
+		return nil, err
+	}
+	var used []string
+	var drafts []*invoice.Invoice
+	for _, i := range all {
+		switch {
+		case i.Status != invoice.Draft:
+			used = append(used, i.Number)
+		case !i.Hidden && i.ID != 0:
+			drafts = append(drafts, i)
+		}
+	}
+	slices.SortFunc(drafts, func(a, b *invoice.Invoice) int { return cmp.Compare(a.ID, b.ID) })
+	if more != nil && more.ID == 0 {
+		drafts = append(drafts, more)
+	}
+	now, numbers := o.Now(), map[int64]string{}
+	for _, d := range drafts {
+		n := invoice.NextNumber(c.Format(d.Kind), now, used)
+		numbers[d.ID] = n
+		used = append(used, n)
+	}
+	return numbers, nil
+}
+
 // Send issues a draft today with this number and sends it. If it returns an error, the
 // invoice's status tells what happened: a draft was not issued, one that is still being
 // sent needs a Check.
@@ -277,7 +312,7 @@ func (o *Office) Send(ctx context.Context, id int64, number string) (*invoice.In
 	if slices.ContainsFunc(all, func(i *invoice.Invoice) bool { return i.Number == number }) {
 		return inv, fmt.Errorf("numer %s jest już zajęty", number)
 	}
-	if inv.NeedsRate() && (inv.Corrected == nil || inv.RateNBP == "") {
+	if inv.ShowsRate() && (inv.Corrected == nil || inv.RateNBP == "") {
 		day := today
 		if inv.Corrected != nil {
 			day = inv.Corrected.IssueDate

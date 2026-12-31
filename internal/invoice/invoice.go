@@ -157,6 +157,7 @@ type Line struct {
 	Unit     string `json:"unit"`
 	Price    string `json:"price"`
 	Rate     string `json:"rate"`
+	PKWiU    string `json:"pkwiu,omitempty"` // the class of the goods or service, if given
 }
 
 // Net is the value of the line without VAT.
@@ -172,6 +173,7 @@ type Product struct {
 	Price string `json:"price"`
 	Rate  string `json:"rate"`
 	Ref   string `json:"ref,omitempty"`
+	PKWiU string `json:"pkwiu,omitempty"`
 
 	Clients []int64 `json:"clients,omitempty"` // whom it is for, nobody means everybody
 	Hidden  bool    `json:"hidden,omitempty"`  // in the archive: kept, but not offered any more
@@ -187,6 +189,7 @@ func (p *Product) Check() error {
 	var all problems
 	all.text("Nazwa", p.Name, 512, true)
 	all.text("Jednostka", p.Unit, 256, true)
+	all.text("PKWiU", p.PKWiU, 50, false)
 	_, err := ParseDecimal(p.Price, 8)
 	all.add(err != nil, "Cena jest nieprawidłowa")
 	return errors.Join(all...)
@@ -423,6 +426,12 @@ func (inv *Invoice) Uses(codes ...string) bool {
 // IsReverseCharge says if the invoice needs the words "odwrotne obciążenie".
 func (inv *Invoice) IsReverseCharge() bool {
 	return inv.Uses("oo", "np II") || inv.ReverseCharge && inv.Uses("np I")
+}
+
+// ShowsRate says if the invoice gives the NBP rate: any in a foreign currency, also without VAT,
+// as inFakt does.
+func (inv *Invoice) ShowsRate() bool {
+	return inv.Currency != "" && inv.Currency != "PLN"
 }
 
 // NeedsRate says if VAT has to be given in PLN.

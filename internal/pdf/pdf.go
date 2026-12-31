@@ -319,7 +319,11 @@ func (p *page) lines(title string, lines []invoice.Line) {
 			whole, _, _ := strings.Cut(price, ".")
 			price = whole + "." + (frac + "00")[:2]
 		}
-		cells := []string{fmt.Sprint(i + 1), l.Name, p.number(l.Quantity), l.Unit, p.number(price),
+		name := l.Name
+		if l.PKWiU != "" {
+			name += "\nPKWiU " + l.PKWiU
+		}
+		cells := []string{fmt.Sprint(i + 1), name, p.number(l.Quantity), l.Unit, p.number(price),
 			invoice.FindRate(l.Rate).Short, p.money(l.Net())}
 		p.font(8.5, false)
 		high := 1
@@ -380,6 +384,12 @@ func (p *page) sums(inv *invoice.Invoice) {
 			s = fmt.Sprintf("%s: %s (1 %s = %s PLN, NBP %s, %s)", p.t("VAT w PLN", "VAT in PLN"), p.money(t.VATPLN), inv.Currency,
 				p.number(inv.RateNBP), inv.RateTable, p.date(inv.RateDate))
 		}
+		p.font(8, false)
+		p.SetX(left)
+		p.CellFormat(width, 5, s, "", 1, "R", false, 0, "")
+	} else if inv.ShowsRate() && inv.RateNBP != "" {
+		s := fmt.Sprintf("%s: 1 %s = %s PLN (NBP %s, %s)", p.t("Kurs waluty", "Exchange rate"), inv.Currency,
+			p.number(inv.RateNBP), inv.RateTable, p.date(inv.RateDate))
 		p.font(8, false)
 		p.SetX(left)
 		p.CellFormat(width, 5, s, "", 1, "R", false, 0, "")

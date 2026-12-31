@@ -210,3 +210,25 @@ func TestTemplates(t *testing.T) {
 		t.Error(len(l))
 	}
 }
+
+func TestDraftNumbers(t *testing.T) {
+	o, _, first := setup(t)
+	second := first.Copy()
+	second.CompanyID = first.CompanyID
+	if err := o.SaveDraft(second); err != nil {
+		t.Fatal(err)
+	}
+	fresh := first.Copy()
+	fresh.CompanyID = first.CompanyID
+	got, err := o.DraftNumbers(first.CompanyID, fresh)
+	if err != nil || got[first.ID] != "FV/1/12/2026" || got[second.ID] != "FV/2/12/2026" || got[0] != "FV/3/12/2026" {
+		t.Fatal(got, err)
+	}
+	if _, err := send(t, o, second); err != nil { // the second goes first: it takes FV/1
+		t.Fatal(err)
+	}
+	got, _ = o.DraftNumbers(first.CompanyID, nil)
+	if len(got) != 1 || got[first.ID] != "FV/2/12/2026" {
+		t.Error(got)
+	}
+}

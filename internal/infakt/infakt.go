@@ -298,10 +298,11 @@ func (a *API) Products(ctx context.Context) ([]*invoice.Product, error) {
 		Unit  string `json:"unit"`
 		Tax   string `json:"tax_symbol"`
 		Price int64  `json:"unit_net_price"`
+		PKWiU string `json:"pkwiu"`
 	}](ctx, a, "/products.json", "produkty")
 	var out []*invoice.Product
 	for _, p := range raw {
-		x := &invoice.Product{Name: strings.TrimSpace(p.Name), Unit: p.Unit, Price: decimal(p.Price), Ref: p.UUID,
+		x := &invoice.Product{Name: strings.TrimSpace(p.Name), Unit: p.Unit, Price: decimal(p.Price), Ref: p.UUID, PKWiU: strings.TrimSpace(p.PKWiU),
 			Rate: rate(p.Tax, &invoice.Client{Country: "PL"})}
 		if x.Unit == "" {
 			x.Unit = "szt."
@@ -349,6 +350,7 @@ type document struct {
 		Quantity   json.Number `json:"quantity"`
 		Price      int64       `json:"unit_net_price"`
 		Correction *bool       `json:"correction"` // false for the state before
+		PKWiU      string      `json:"pkwiu"`
 	} `json:"services"`
 }
 
@@ -430,7 +432,7 @@ func (d *document) invoice(bases map[int64]string, corrected bool) *invoice.Invo
 		if unit == "" {
 			unit = "szt."
 		}
-		i.Lines = append(i.Lines, invoice.Line{Name: strings.TrimSpace(s.Name), Quantity: q, Unit: unit, Price: decimal(s.Price), Rate: rate(s.Tax, &i.Buyer)})
+		i.Lines = append(i.Lines, invoice.Line{Name: strings.TrimSpace(s.Name), Quantity: q, Unit: unit, Price: decimal(s.Price), Rate: rate(s.Tax, &i.Buyer), PKWiU: strings.TrimSpace(s.PKWiU)})
 	}
 	i.ReverseCharge = i.Uses("np I")
 	kind := kinds[d.Kind]

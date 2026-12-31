@@ -144,6 +144,20 @@ func (e *editor) build() {
 	e.split = nil // update waits for it
 	var groups []gtk.Widgetter
 	if tpl == nil {
+		number := ""
+		if all, err := w.Office.DraftNumbers(inv.CompanyID, inv); err == nil {
+			number = all[inv.ID]
+		}
+		if number == "" { // one in the archive
+			number, _ = w.Office.SuggestNumber(inv)
+		}
+		if number != "" {
+			g := group("")
+			r := property("Numer faktury, nadawany przy wysyłce", number)
+			r.SetTooltipText("Numer i datę wystawienia faktura dostaje przy wysyłce do KSeF. W oknie wysyłki możesz zmienić numer.")
+			g.Add(r)
+			groups = append(groups, g)
+		}
 		if inv.Delivery.Error != "" {
 			g := group("")
 			r := row("Ostatnia wysyłka się nie udała", inv.Delivery.Error)
@@ -395,7 +409,7 @@ func (e *editor) setProduct(i int, p *invoice.Product) {
 	}
 	e.mark() // so that this is a step of its own
 	l := &e.inv.Lines[i]
-	l.Name, l.Unit, l.Price, l.Rate = p.Name, p.Unit, p.Price, p.Rate
+	l.Name, l.Unit, l.Price, l.Rate, l.PKWiU = p.Name, p.Unit, p.Price, p.Rate, p.PKWiU
 	e.changed()
 	glib.IdleAdd(func() { // not while the list handles its click
 		e.drawLines()
@@ -575,6 +589,8 @@ func (e *editor) update() {
 	}
 	if inv.NeedsRate() {
 		text += "\nVAT przeliczy się na złote po kursie NBP przy wysyłce"
+	} else if inv.ShowsRate() {
+		text += "\nKurs NBP faktura dostanie przy wysyłce"
 	}
 	e.sums.SetText(text)
 	e.exempt.SetVisible(inv.Uses("zw"))

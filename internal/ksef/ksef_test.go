@@ -148,6 +148,7 @@ func TestLive(t *testing.T) {
 	eu.Currency = "EUR"
 	eu.Buyer = invoice.Client{Name: "Testkunde GmbH", IDKind: invoice.IDEU, TaxID: "123456789", Country: "DE", Address1: "Teststr. 1"}
 	eu.Lines[0].Rate = "np II"
+	eu.RateNBP = "4.2345" // given without VAT too, as inFakt does
 	if !send(eu, "FV/2").Accepted {
 		t.Error("the EU invoice was refused")
 	}
@@ -183,5 +184,115 @@ func TestLive(t *testing.T) {
 		t.Error("a bad token passed")
 	} else {
 		t.Log(err)
+	}
+}
+
+// TestLiveReceived sends an invented invoice from one test company to another, then checks that
+// both get from KSeF the very XML that was sent, and that the buyer's list says the same as the
+// invoice: KSEF_LIVE=1 go test ./internal/ksef -run LiveReceived -v
+func TestLiveReceived(t *testing.T) {
+	if os.Getenv("KSEF_LIVE") == "" {
+		t.Skip("KSEF_LIVE is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	login := func(name string) (*Client, string) {
+		nip := invoice.RandomNIP()
+		creds, err := TestCertificate(nip, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := New(invoice.Test, nip, creds)
+		if err := c.Login(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return c, nip
+	}
+	seller, sellerNIP := login("Sprzedawca Testowy")
+	buyer, buyerNIP := login("Nabywca Testowy")
+	t.Log("seller", sellerNIP, "buyer", buyerNIP)
+
+	since := time.Now().Add(-time.Minute)
+	inv := &invoice.Invoice{Kind: invoice.Regular, Currency: "PLN", PaymentForm: "6", PaymentDays: 14,
+		Number: "FV/7/12/2026", IssueDate: time.Now().Format(time.DateOnly),
+		Seller: invoice.Company{Name: "Sprzedawca Testowy", NIP: sellerNIP, Address1: "ul. Testowa 1", Address2: "00-001 Warszawa",
+			Accounts: []invoice.Account{{Currency: "PLN", Number: "61109010140000071219812874", Bank: "Bank Testowy"}}},
+		Buyer: invoice.Client{Name: "Nabywca Testowy", IDKind: invoice.IDNIP, TaxID: buyerNIP, Country: "PL", Address1: "ul. Próbna 2"},
+		Lines: []invoice.Line{{Name: "Usługa testowa", Quantity: "2.5", Unit: "godz.", Price: "150", Rate: "23", PKWiU: "62.01.11"},
+			{Name: "Książka", Quantity: "1", Unit: "szt.", Price: "39.99", Rate: "5"}},
+		Notes: "Uwagi testowe & <znaki>\n" + strings.Repeat("Długa linia uwag. ", 20)}
+	if err := inv.Check(inv.IssueDate); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := inv.BuildXML(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := seller.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.Send(ctx, sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seller.Close(ctx, s.Reference)
+	r, err := seller.Wait(ctx, s.Reference, ref)
+	if err != nil || !r.Accepted {
+		t.Fatalf("%+v %v", r, err)
+	}
+	t.Log("accepted as", r.KSeFNumber)
+
+	// the buyer's list, which may take a moment to have it
+	var found *Received
+	for found == nil && ctx.Err() == nil {
+		all, err := buyer.Received(ctx, since, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range all {
+			if all[i].KSeFNumber == r.KSeFNumber {
+				found = &all[i]
+			}
+		}
+		if found == nil {
+			sleep(ctx, 5*time.Second)
+		}
+	}
+	if found == nil {
+		t.Fatal("the buyer's list has not got it")
+	}
+	t.Logf("%+v", *found)
+	total := inv.Totals()
+	money := func(a invoice.Amount) float64 { return float64(a) / 100 }
+	if found.Number != inv.Number || found.IssueDate != inv.IssueDate || found.Seller.NIP != sellerNIP || found.Currency != "PLN" ||
+		found.Net != money(total.Net) || found.VAT != money(total.VAT) || found.Gross != money(total.Gross) || found.Type != "Vat" {
+		t.Errorf("the list says %+v, the invoice: net %s, VAT %s, gross %s", *found, total.Net, total.VAT, total.Gross)
+	}
+
+	for who, c := range map[string]*Client{"seller": seller, "buyer": buyer} {
+		got, err := c.InvoiceXML(ctx, r.KSeFNumber)
+		for tries := 0; err != nil && strings.Contains(err.Error(), "nie jest jeszcze dostępna") && tries < 24; tries++ {
+			sleep(ctx, 5*time.Second) // KSeF has it a moment after it took it
+			got, err = c.InvoiceXML(ctx, r.KSeFNumber)
+		}
+		switch {
+		case err != nil:
+			t.Errorf("%s: %v", who, err)
+		case string(got) != string(sent):
+			t.Errorf("%s gets other XML than was sent:\n%s\n---\n%s", who, sent, got)
+		default:
+			t.Log(who, "gets the XML that was sent")
+		}
+	}
+
+	// what the app reads from a received invoice
+	read, err := invoice.ReadReceived(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Fa.Number != inv.Number || read.Seller.NIP != sellerNIP || read.Fa.Gross != total.Gross.String() || len(read.Fa.Lines) != 2 ||
+		len(read.Fa.Payment.Due) != 1 || read.Fa.Payment.Due[0] != inv.DueDate() || len(read.Fa.Payment.Accounts) != 1 {
+		t.Errorf("read %+v", read)
 	}
 }
